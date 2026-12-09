@@ -439,8 +439,8 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
         });
 
       const statusResult = !this.hasLoadedOnce
-        ? await vscode.window.withProgress({ location: { viewId: 'svnex.changesView' } }, runStatus)
-        : await runStatus();
+          ? await vscode.window.withProgress({ location: { viewId: 'svnex.mainView' } }, runStatus)
+          : await runStatus();
 
       if (this.disposed) {
         return;
@@ -785,28 +785,28 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     }
     await this.runner.runWithTargets(['add', '--parents'], fsPaths, {
     cwd: this.wcRoot,
-    mode: 'write',
-  });
-await this.refreshTargeted(fsPaths);
+      mode: 'write',
+    });
+    await this.refreshTargeted(fsPaths);
   }
 
   async delete (fsPaths: string[], force = false): Promise < void> {
     if(fsPaths.length === 0) {
     return;
   }
-const baseArgs = force ? ['delete', '--force'] : ['delete'];
-await this.runner.runWithTargets(baseArgs, fsPaths, {
-  cwd: this.wcRoot,
-  mode: 'write',
-});
-this.model.unstagePaths(fsPaths);
-await this.refreshTargeted(fsPaths);
-  }
+  const baseArgs = force ? ['delete', '--force'] : ['delete'];
+  await this.runner.runWithTargets(baseArgs, fsPaths, {
+    cwd: this.wcRoot,
+    mode: 'write',
+  });
+  this.model.unstagePaths(fsPaths);
+  await this.refreshTargeted(fsPaths);
+}
 
   async revert(fsPaths: string[]): Promise < void> {
-    if(fsPaths.length === 0) {
-    return;
-  }
+  if(fsPaths.length === 0) {
+  return;
+}
 await this.runner.runWithTargets(['revert'], fsPaths, {
   cwd: this.wcRoot,
   mode: 'write',
@@ -820,14 +820,14 @@ await this.refreshTargeted(fsPaths);
   }
 
   async revertAll(): Promise < void> {
-  await this.runner.run(['revert', '-R', this.wcRoot], {
-    cwd: this.wcRoot,
-    mode: 'write',
-  });
-  this.model.unstageAll();
-  await this.persistStagedPaths();
-  await this.refresh();
-}
+    await this.runner.run(['revert', '-R', this.wcRoot], {
+      cwd: this.wcRoot,
+      mode: 'write',
+    });
+    this.model.unstageAll();
+    await this.persistStagedPaths();
+    await this.refresh();
+  }
 
   async commit(
 message: string,
@@ -878,9 +878,9 @@ message: string,
   );
 }
 
-dispose(): void {
-  this.disposed = true;
-  if (this.refreshTimer !== undefined) {
+  dispose(): void {
+    this.disposed = true;
+    if(this.refreshTimer !== undefined) {
     clearTimeout(this.refreshTimer);
   }
   this.disableScmView();

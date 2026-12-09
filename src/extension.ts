@@ -7,9 +7,8 @@ import { SvnExecutableFinder, findWorkingCopyRoot } from './svn/svnFinder';
 import { parseSingleSvnInfoXml } from './svn/svnParser';
 import { SvnRunner } from './svn/svnRunner';
 import { TortoiseLauncher } from './svn/tortoiseLauncher';
-import { ChangesTreeProvider } from './views/changesTreeProvider';
-import { CommitWebviewProvider } from './views/commitWebviewProvider';
 import { StatusBarController } from './views/statusBarController';
+import { SvnSidebarProvider } from './views/svnSidebarProvider';
 
 interface ExtensionConfiguration {
   svnPath: string;
@@ -29,8 +28,9 @@ function readConfiguration(): ExtensionConfiguration {
 }
 
 /**
- * Activates the SVNEX extension: initializes SVN runner, dedicated Activity Bar sidebar
- * (Commit Webview + Changes TreeView), Status Bar, Diff/Decorations, and TortoiseSVN quick actions.
+ * Activates the SVNEX extension: initializes SVN runner, unified Activity Bar sidebar
+ * (Working Directory root + Commit Box + Folder TreeView), Status Bar, Diff/Decorations,
+ * and TortoiseSVN quick actions.
  */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const output = vscode.window.createOutputChannel('SVNEX');
@@ -85,18 +85,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     output,
   );
 
-  const commitWebviewProvider = new CommitWebviewProvider(repositoryManager);
-  const changesTreeProvider = new ChangesTreeProvider(repositoryManager);
-  const changesTreeView = vscode.window.createTreeView(ChangesTreeProvider.viewId, {
-    treeDataProvider: changesTreeProvider,
-    showCollapseAll: true,
-    canSelectMany: true,
-  });
-  changesTreeProvider.attachTreeView(changesTreeView);
-
+  const sidebarProvider = new SvnSidebarProvider(repositoryManager, context.workspaceState);
   const statusBarController = new StatusBarController(repositoryManager);
 
   registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
+
+  const setListCmd = vscode.commands.registerCommand('svnex.setViewAsList', () =>
+    sidebarProvider.setViewMode('list'),
+  );
+  const setTreeCmd = vscode.commands.registerCommand('svnex.setViewAsTree', () =>
+    sidebarProvider.setViewMode('tree'),
+  );
+  const toggleViewCmd = vscode.commands.registerCommand('svnex.toggleViewMode', () =>
+    sidebarProvider.toggleViewMode(),
+  );
 
   const checkEnvironmentCmd = vscode.commands.registerCommand(
     'svnex.checkEnvironment',
@@ -168,14 +170,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     contentProvider,
     decorationProvider,
     repositoryManager,
-    commitWebviewProvider,
-    changesTreeProvider,
+    sidebarProvider,
     statusBarController,
-    vscode.window.registerWebviewViewProvider(
-      CommitWebviewProvider.viewType,
-      commitWebviewProvider,
-      { webviewOptions: { retainContextWhenHidden: true } },
-    ),
+    setListCmd,
+    setTreeCmd,
+    toggleViewCmd,
+    vscode.window.registerWebviewViewProvider(SvnSidebarProvider.viewType, sidebarProvider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     vscode.workspace.registerTextDocumentContentProvider(SVN_BASE_SCHEME, contentProvider),
     vscode.workspace.registerTextDocumentContentProvider(SVN_EMPTY_SCHEME, contentProvider),
     vscode.window.registerFileDecorationProvider(decorationProvider),

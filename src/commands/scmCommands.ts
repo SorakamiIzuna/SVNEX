@@ -63,6 +63,18 @@ function extractResourceUris(firstArg: unknown, restArgs: unknown[]): vscode.Uri
             pushUri(vscode.Uri.file(entry.fsPath));
           }
         }
+        return;
+      }
+      if ('files' in value && Array.isArray(value.files)) {
+        for (const filePath of value.files) {
+          if (typeof filePath === 'string') {
+            pushUri(vscode.Uri.file(filePath));
+          }
+        }
+        return;
+      }
+      if ('fsPath' in value && typeof value.fsPath === 'string') {
+        pushUri(vscode.Uri.file(value.fsPath));
       }
     }
   };
@@ -208,16 +220,17 @@ export function registerScmCommands(
   });
 
   register('svnex.openChanges', async (uriArg?: unknown, repoArg?: unknown) => {
-    if (!(uriArg instanceof vscode.Uri)) {
+    const uri = uriArg instanceof vscode.Uri ? uriArg : extractResourceUris(uriArg, [])[0];
+    if (!uri) {
       return;
     }
     const repo =
-      repoArg instanceof SvnRepository ? repoArg : manager.getRepositoryForPath(uriArg.fsPath);
+      repoArg instanceof SvnRepository ? repoArg : manager.getRepositoryForPath(uri.fsPath);
     if (!repo) {
-      await vscode.commands.executeCommand('vscode.open', uriArg);
+      await vscode.commands.executeCommand('vscode.open', uri);
       return;
     }
-    await repo.openDiffForUri(uriArg);
+    await repo.openDiffForUri(uri);
   });
 
   register('svnex.openFile', async (firstArg?: unknown, ...restArgs: unknown[]) => {
