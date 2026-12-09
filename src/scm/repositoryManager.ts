@@ -231,8 +231,7 @@ export class SvnRepositoryManager implements vscode.Disposable {
       }
     }
 
-    const all = this.getRepositories();
-    return all.length === 1 ? all[0] : undefined;
+    return this.getActiveRepository();
   }
 
   async pickRepository(arg?: unknown): Promise<SvnRepository | undefined> {

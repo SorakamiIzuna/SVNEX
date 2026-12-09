@@ -168,7 +168,8 @@
       {
         "command": "svnex.openSvnIgnore",
         "title": "Open / Create .svnignore",
-        "category": "SVN"
+        "category": "SVN",
+        "icon": "$(eye-closed)"
       },
       {
         "command": "svnex.tortoiseQuickMenu",
@@ -185,42 +186,50 @@
       {
         "command": "svnex.tortoiseUpdate",
         "title": "Update (TortoiseSVN)",
-        "category": "TortoiseSVN"
+        "category": "TortoiseSVN",
+        "icon": "$(cloud-download)"
       },
       {
         "command": "svnex.tortoiseLog",
         "title": "Show Log (TortoiseSVN)",
-        "category": "TortoiseSVN"
+        "category": "TortoiseSVN",
+        "icon": "$(history)"
       },
       {
         "command": "svnex.tortoiseRepoBrowser",
         "title": "Repo-Browser (TortoiseSVN)",
-        "category": "TortoiseSVN"
+        "category": "TortoiseSVN",
+        "icon": "$(folder-library)"
       },
       {
         "command": "svnex.tortoiseDiff",
         "title": "Diff (TortoiseSVN)",
-        "category": "TortoiseSVN"
+        "category": "TortoiseSVN",
+        "icon": "$(diff)"
       },
       {
         "command": "svnex.tortoiseResolve",
         "title": "Resolve (TortoiseSVN)",
-        "category": "TortoiseSVN"
+        "category": "TortoiseSVN",
+        "icon": "$(tools)"
       },
       {
         "command": "svnex.tortoiseMerge",
         "title": "Merge (TortoiseSVN)",
-        "category": "TortoiseSVN"
+        "category": "TortoiseSVN",
+        "icon": "$(git-merge)"
       },
       {
         "command": "svnex.checkEnvironment",
         "title": "Check SVN & TortoiseSVN Environment",
-        "category": "SVNEX"
+        "category": "SVNEX",
+        "icon": "$(pulse)"
       },
       {
         "command": "svnex.showOutput",
         "title": "Show Output Log",
-        "category": "SVNEX"
+        "category": "SVNEX",
+        "icon": "$(output)"
       }
     ],
     "submenus": [
@@ -233,78 +242,98 @@
       "view/title": [
         {
           "command": "svnex.refresh",
-          "when": "view == svnex.changesView",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
           "group": "navigation@1"
         },
         {
           "command": "svnex.update",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
           "group": "navigation@2"
         },
         {
-          "command": "svnex.tortoiseQuickMenu",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "command": "svnex.cleanup",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
           "group": "navigation@3"
         },
         {
-          "command": "svnex.linkSvnFolder",
-          "when": "view == svnex.changesView",
+          "command": "svnex.tortoiseResolve",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
           "group": "navigation@4"
+        },
+        {
+          "command": "svnex.tortoiseLog",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "navigation@5"
+        },
+        {
+          "command": "svnex.tortoiseCommit",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "navigation@6"
+        },
+        {
+          "command": "svnex.tortoiseQuickMenu",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "1_tortoise@1"
+        },
+        {
+          "command": "svnex.tortoiseUpdate",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "1_tortoise@2"
+        },
+        {
+          "command": "svnex.tortoiseRepoBrowser",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "1_tortoise@3"
+        },
+        {
+          "command": "svnex.tortoiseMerge",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "1_tortoise@4"
+        },
+        {
+          "command": "svnex.linkSvnFolder",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "2_workspace@1"
+        },
+        {
+          "command": "svnex.showOutput",
+          "when": "view == svnex.commitView && svnex.hasRepositories",
+          "group": "9_diagnostics@1"
+        },
+        {
+          "command": "svnex.refresh",
+          "when": "view == svnex.changesView && !svnex.hasRepositories",
+          "group": "navigation@1"
+        },
+        {
+          "command": "svnex.linkSvnFolder",
+          "when": "view == svnex.changesView && !svnex.hasRepositories",
+          "group": "navigation@2"
+        },
+        {
+          "command": "svnex.tortoiseRepoBrowser",
+          "when": "view == svnex.changesView && !svnex.hasRepositories",
+          "group": "navigation@3"
         },
         {
           "command": "svnex.stageAll",
           "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "1_staging@1"
+          "group": "navigation@1"
         },
         {
           "command": "svnex.unstageAll",
           "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "1_staging@2"
+          "group": "navigation@2"
         },
         {
           "command": "svnex.revertAll",
           "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "2_changes@1"
+          "group": "navigation@3"
         },
         {
           "command": "svnex.openSvnIgnore",
           "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "2_changes@2"
-        },
-        {
-          "command": "svnex.cleanup",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "3_maintenance@1"
-        },
-        {
-          "command": "svnex.tortoiseCommit",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "4_tortoise@1"
-        },
-        {
-          "command": "svnex.tortoiseUpdate",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "4_tortoise@2"
-        },
-        {
-          "command": "svnex.tortoiseLog",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "4_tortoise@3"
-        },
-        {
-          "command": "svnex.tortoiseRepoBrowser",
-          "when": "view == svnex.changesView",
-          "group": "4_tortoise@4"
-        },
-        {
-          "command": "svnex.tortoiseMerge",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "4_tortoise@5"
-        },
-        {
-          "command": "svnex.tortoiseResolve",
-          "when": "view == svnex.changesView && svnex.hasRepositories",
-          "group": "4_tortoise@6"
+          "group": "navigation@4"
         },
         {
           "command": "svnex.showOutput",
@@ -426,9 +455,19 @@
           "group": "navigation@3"
         },
         {
-          "command": "svnex.tortoiseQuickMenu",
+          "command": "svnex.cleanup",
           "when": "scmProvider == svnex",
           "group": "navigation@4"
+        },
+        {
+          "command": "svnex.tortoiseResolve",
+          "when": "scmProvider == svnex",
+          "group": "navigation@5"
+        },
+        {
+          "command": "svnex.tortoiseQuickMenu",
+          "when": "scmProvider == svnex",
+          "group": "navigation@6"
         },
         {
           "command": "svnex.stageAll",

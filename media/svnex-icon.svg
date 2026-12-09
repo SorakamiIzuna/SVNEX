@@ -1,8 +1,35 @@
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <circle cx="6.5" cy="5.5" r="2.25" stroke="currentColor" stroke-width="1.8" />
-  <circle cx="6.5" cy="18.5" r="2.25" stroke="currentColor" stroke-width="1.8" />
-  <circle cx="17.5" cy="10.5" r="2.25" stroke="currentColor" stroke-width="1.8" />
-  <path d="M6.5 7.75V16.25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-  <path d="M6.5 14.5C6.5 11.75 10.5 10.5 15.25 10.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-  <path d="M14.75 18.5H19.75M17.25 16V21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+  <!-- Source Control branch glyph (top-left) -->
+  <circle cx="5.5" cy="5.5" r="2.2" stroke="currentColor" stroke-width="1.8" />
+  <circle cx="5.5" cy="18.5" r="2.2" stroke="currentColor" stroke-width="1.8" />
+  <circle cx="14.5" cy="7.5" r="2.2" stroke="currentColor" stroke-width="1.8" />
+  <path d="M5.5 7.7V16.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+  <path
+    d="M14.5 9.7C14.5 13 5.5 11.8 5.5 15.2"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+  />
+  <!-- Crisp "SVN" vector lettering (bottom-right) -->
+  <path
+    d="M14.2 16.5C14.2 15.9 11.6 15.9 11.6 17.1C11.6 18.2 14.3 18.3 14.3 19.6C14.3 20.9 11.6 20.9 11.5 20.1"
+    stroke="currentColor"
+    stroke-width="1.35"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M15.7 16.1L17.1 20.7L18.5 16.1"
+    stroke="currentColor"
+    stroke-width="1.35"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M20.0 20.7V16.1L22.8 20.7V16.1"
+    stroke="currentColor"
+    stroke-width="1.35"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
 </svg>

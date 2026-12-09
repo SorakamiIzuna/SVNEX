@@ -31,10 +31,7 @@ type WebviewInboundMessage =
   | { type: 'ready' }
   | { type: 'messageChanged'; value: string }
   | { type: 'selectRepo'; wcRoot: string }
-  | { type: 'commit' }
-  | { type: 'update' }
-  | { type: 'refresh' }
-  | { type: 'tortoiseCommit' };
+  | { type: 'commit' };
 
 /**
  * Provides the Commit Message input box, Commit button, and quick actions
@@ -128,15 +125,6 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
         break;
       case 'commit':
         await vscode.commands.executeCommand('svnex.commit', active);
-        break;
-      case 'update':
-        await vscode.commands.executeCommand('svnex.update', active);
-        break;
-      case 'refresh':
-        await vscode.commands.executeCommand('svnex.refresh', active);
-        break;
-      case 'tortoiseCommit':
-        await vscode.commands.executeCommand('svnex.tortoiseCommit', active);
         break;
     }
   }
@@ -283,21 +271,6 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
     button.primary:hover {
       background: var(--vscode-button-hoverBackground);
     }
-    button.secondary {
-      flex: 1;
-      background: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      font-size: 11px;
-      padding: 4px 6px;
-    }
-    button.secondary:hover {
-      background: var(--vscode-button-secondaryHoverBackground);
-    }
-    .actions-secondary {
-      display: flex;
-      gap: 6px;
-      margin-top: 6px;
-    }
     .status-line {
       margin-top: 6px;
       font-size: 11px;
@@ -325,11 +298,6 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
     <textarea id="msgInput" placeholder="Message (Ctrl+Enter to commit)"></textarea>
   </div>
   <button id="commitBtn" class="primary" type="button">Commit</button>
-  <div class="actions-secondary">
-    <button id="updateBtn" class="secondary" type="button" title="Run svn update">Update</button>
-    <button id="tortoiseBtn" class="secondary" type="button" title="Open TortoiseSVN Commit with current message">TortoiseSVN</button>
-    <button id="refreshBtn" class="secondary" type="button" title="Refresh SVN status">Refresh</button>
-  </div>
   <div class="status-line">
     <span id="summaryText"></span>
   </div>
@@ -343,9 +311,6 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
     const revBadge = document.getElementById('revBadge');
     const msgInput = document.getElementById('msgInput');
     const commitBtn = document.getElementById('commitBtn');
-    const updateBtn = document.getElementById('updateBtn');
-    const tortoiseBtn = document.getElementById('tortoiseBtn');
-    const refreshBtn = document.getElementById('refreshBtn');
     const summaryText = document.getElementById('summaryText');
 
     msgInput.addEventListener('input', () => {
@@ -364,9 +329,6 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
     });
 
     commitBtn.addEventListener('click', () => vscode.postMessage({ type: 'commit' }));
-    updateBtn.addEventListener('click', () => vscode.postMessage({ type: 'update' }));
-    tortoiseBtn.addEventListener('click', () => vscode.postMessage({ type: 'tortoiseCommit' }));
-    refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
 
     window.addEventListener('message', (event) => {
       const payload = event.data;
