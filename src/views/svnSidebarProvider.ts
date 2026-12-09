@@ -4,6 +4,12 @@ import * as vscode from 'vscode';
 import type { SvnRepositoryManager } from '../scm/repositoryManager';
 import type { NormalizedSvnEntry } from '../scm/repositoryModel';
 import { buildCompactFolderTree, type TreeEntryNode } from '../scm/treeBuilder';
+import {
+  type LoadedIconTheme,
+  type ResolvedFileIcon,
+  collectIconThemeResourceRoots,
+  loadActiveIconTheme,
+} from './fileIconResolver';
 
 export type SidebarViewMode = 'tree' | 'list';
 export type SvnGroupKind =
@@ -19,6 +25,7 @@ interface SerializedFileItem {
   badge: string;
   badgeClass: string;
   strikeThrough: boolean;
+  icon?: ResolvedFileIcon;
 }
 
 interface SerializedFolderItem {
@@ -29,6 +36,8 @@ interface SerializedFolderItem {
   fsPath: string;
   fileCount: number;
   filePaths: string[];
+  icon?: ResolvedFileIcon | null;
+  expandedIcon?: ResolvedFileIcon | null;
   children: Array<SerializedFolderItem | SerializedFileItem>;
 }
 
@@ -65,6 +74,7 @@ interface SerializedRepository {
 
 interface SidebarState {
   viewMode: SidebarViewMode;
+  fontFaceCss?: string;
   repos: SerializedRepository[];
   activeWcRoot?: string;
 }
@@ -133,12 +143,13 @@ function statusBadgeInfo(entry: NormalizedSvnEntry): {
   }
 }
 
-function serializeFile(entry: NormalizedSvnEntry): SerializedFileItem {
+function serializeFile(entry: NormalizedSvnEntry, iconTheme?: LoadedIconTheme): SerializedFileItem {
   const { badge, badgeClass, strikeThrough } = statusBadgeInfo(entry);
+  const name = path.basename(entry.fsPath);
   const relDir = path.posix.dirname(entry.relativePath);
   return {
     kind: 'file',
-    name: path.basename(entry.fsPath),
+    name,
     fsPath: entry.fsPath,
     relativePath: entry.relativePath,
     relativeDir: relDir === '.' ? '' : relDir,
@@ -146,6 +157,7 @@ function serializeFile(entry: NormalizedSvnEntry): SerializedFileItem {
     badge,
     badgeClass,
     strikeThrough,
+    icon: iconTheme?.resolveFile(name),
   };
 }
 
@@ -153,10 +165,11 @@ function serializeTreeNodes(
   wcRoot: string,
   groupKind: SvnGroupKind,
   nodes: TreeEntryNode[],
+  iconTheme?: LoadedIconTheme,
 ): SerializedTreeItem[] {
   return nodes.map((node) => {
     if (node.kind === 'file') {
-      return serializeFile(node.entry);
+      return serializeFile(node.entry, iconTheme);
     }
     return {
       kind: 'folder',
@@ -166,7 +179,9 @@ function serializeTreeNodes(
       fsPath: node.fsPath,
       fileCount: node.fileCount,
       filePaths: node.filePaths,
-      children: serializeTreeNodes(wcRoot, groupKind, node.children),
+      icon: iconTheme?.resolveFolder(node.name, false) ?? null,
+      expandedIcon: iconTheme?.resolveFolder(node.name, true) ?? null,
+      children: serializeTreeNodes(wcRoot, groupKind, node.children, iconTheme),
     };
   });
 }
@@ -180,6 +195,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
   private view: vscode.WebviewView | undefined;
   private viewMode: SidebarViewMode;
+  private iconTheme: LoadedIconTheme | undefined;
   private repoMessageSubs: vscode.Disposable[] = [];
   private readonly disposables: vscode.Disposable[] = [];
 
@@ -204,9 +220,27 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
         if (e.affectsConfiguration('svnex.showIgnoredFiles')) {
           this.postState();
         }
+        if (e.affectsConfiguration('workbench.iconTheme')) {
+          void this.reloadIconTheme();
+        }
+      }),
+      vscode.window.onDidChangeActiveColorTheme(() => {
+        void this.reloadIconTheme();
       }),
     );
     this.bindRepoMessageEvents();
+  }
+
+  private async reloadIconTheme(): Promise<void> {
+    if (!this.view) {
+      return;
+    }
+    this.view.webview.options = {
+      enableScripts: true,
+      localResourceRoots: collectIconThemeResourceRoots(),
+    };
+    this.iconTheme = await loadActiveIconTheme(this.view.webview);
+    this.postState();
   }
 
   getViewMode(): SidebarViewMode {
@@ -246,6 +280,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
     this.view = webviewView;
     webviewView.webview.options = {
       enableScripts: true,
+      localResourceRoots: collectIconThemeResourceRoots(),
     };
     webviewView.webview.html = this.buildHtml(webviewView.webview);
 
@@ -280,6 +315,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
     this.updateViewMetadata();
     this.postState();
+    void this.reloadIconTheme();
   }
 
   private updateViewMetadata(): void {
@@ -422,6 +458,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
     return {
       viewMode: this.viewMode,
+      fontFaceCss: this.iconTheme?.fontFaceCss,
       activeWcRoot: active?.wcRoot,
       repos: repos.map((repo) => {
         const grouped = repo.getGroupedSnapshot();
@@ -435,8 +472,13 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
           const items: SerializedTreeItem[] =
             this.viewMode === 'tree'
-              ? serializeTreeNodes(repo.wcRoot, kind, buildCompactFolderTree(repo.wcRoot, entries))
-              : entries.map((e) => serializeFile(e));
+              ? serializeTreeNodes(
+                  repo.wcRoot,
+                  kind,
+                  buildCompactFolderTree(repo.wcRoot, entries),
+                  this.iconTheme,
+                )
+              : entries.map((e) => serializeFile(e, this.iconTheme));
 
           groups.push({
             kind,
@@ -499,8 +541,9 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource}; img-src ${webview.cspSource} data:; script-src 'nonce-${nonce}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style id="themeFontStyles"></style>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -638,6 +681,28 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       justify-content: center;
       margin-right: 5px;
       flex-shrink: 0;
+      overflow: visible;
+    }
+    .theme-font-icon {
+      font-style: normal;
+      font-weight: normal;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-font-smoothing: antialiased;
+    }
+    .theme-img-icon {
+      width: 15px;
+      height: 15px;
+      object-fit: contain;
+    }
+    .badge-icon {
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-family: var(--vscode-editor-font-family, monospace);
     }
     .row-label {
       overflow: hidden;
@@ -764,6 +829,39 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       resolve: () => svgEl(['M9.8 2.8a3 3 0 0 0-3.6 3.6L2.6 10l1.4 1.4 3.6-3.6a3 3 0 0 0 3.6-3.6L9.8 5.6 8.4 4.2z']),
       openFile: () => svgEl(['M4 2.5h5.2L12.5 5.8v7.7H4z', 'M9 2.5v3.5h3.5']),
     };
+
+    function makeIconSlot(iconMeta, fallbackFactory) {
+      const slot = document.createElement('span');
+      slot.className = 'icon-slot';
+      if (iconMeta && iconMeta.kind === 'font') {
+        const sp = document.createElement('span');
+        sp.className = 'theme-font-icon';
+        sp.style.fontFamily = '"' + iconMeta.fontFamily + '"';
+        sp.style.fontSize = iconMeta.fontSize || '150%';
+        if (iconMeta.color) sp.style.color = iconMeta.color;
+        sp.textContent = iconMeta.char;
+        slot.appendChild(sp);
+        return slot;
+      }
+      if (iconMeta && iconMeta.kind === 'image') {
+        const img = document.createElement('img');
+        img.className = 'theme-img-icon';
+        img.alt = '';
+        img.src = iconMeta.src;
+        slot.appendChild(img);
+        return slot;
+      }
+      if (iconMeta && iconMeta.kind === 'badge' && iconMeta.label) {
+        const badge = document.createElement('span');
+        badge.className = 'badge-icon';
+        badge.style.color = iconMeta.color || 'currentColor';
+        badge.textContent = iconMeta.label;
+        slot.appendChild(badge);
+        return slot;
+      }
+      slot.appendChild(fallbackFactory());
+      return slot;
+    }
 
     function makeActionButton(iconFactory, title, onClick) {
       const btn = document.createElement('button');
@@ -895,9 +993,10 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           chev.appendChild(isCollapsed ? ICONS.chevronRight() : ICONS.chevronDown());
           row.appendChild(chev);
 
-          const icon = document.createElement('span');
-          icon.className = 'icon-slot';
-          icon.appendChild(ICONS.folder());
+          const icon = makeIconSlot(
+            isCollapsed ? item.icon : (item.expandedIcon || item.icon),
+            ICONS.folder,
+          );
           row.appendChild(icon);
 
           const label = document.createElement('span');
@@ -951,9 +1050,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           }),
         );
 
-        const icon = document.createElement('span');
-        icon.className = 'icon-slot';
-        icon.appendChild(ICONS.file());
+        const icon = makeIconSlot(item.icon, ICONS.file);
         row.appendChild(icon);
 
         const label = document.createElement('span');
@@ -1029,6 +1126,15 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
     function renderState(state) {
       if (!state) return;
       currentState = state;
+
+      const themeStyleEl = document.getElementById('themeFontStyles');
+      if (
+        themeStyleEl &&
+        state.fontFaceCss !== undefined &&
+        themeStyleEl.textContent !== state.fontFaceCss
+      ) {
+        themeStyleEl.textContent = state.fontFaceCss;
+      }
 
       // Preserve active textarea text & focus if user is currently typing.
       const activeEl = document.activeElement;
