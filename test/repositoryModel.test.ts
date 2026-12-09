@@ -144,4 +144,32 @@ describe('RepositoryModel', () => {
     ]);
     expect(model.getTotalVisibleCount()).toBe(2);
   });
+
+  it('filters tracked build/cache items when applyToTracked is true and unblocks source commits', () => {
+    const model = new RepositoryModel(wcRoot, { platform: 'win32' });
+    model.setIgnoreMatcher(new SvnIgnoreMatcher('bin/\nobj/\n*.cache\n', 'win32'), true);
+
+    model.updateEntries([
+      makeEntry('src/Form1.cs', 'modified'),
+      makeEntry('obj/Debug/App.dll', 'conflicted'),
+      makeEntry('obj/Debug/App.cache', 'modified'),
+      makeEntry('bin/Release/App.exe', 'added'),
+      makeEntry('.git', 'unversioned'),
+    ]);
+
+    const grouped = model.classifyEntries();
+    expect(grouped.changes.map((e) => e.relativePath)).toEqual(['src/Form1.cs']);
+    expect(grouped.conflicts).toEqual([]);
+    expect(grouped.ignored.map((e) => e.relativePath)).toEqual([
+      'bin/Release/App.exe',
+      'obj/Debug/App.cache',
+      'obj/Debug/App.dll',
+    ]);
+    expect(grouped.unversioned.map((e) => e.relativePath)).toEqual(['.git']);
+    expect(model.resolveCommitTargets('all')).toEqual({
+      kind: 'targets',
+      paths: [path.join(wcRoot, 'src', 'Form1.cs')],
+      source: 'all-changes',
+    });
+  });
 });

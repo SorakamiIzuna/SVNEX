@@ -86,6 +86,7 @@ export class RepositoryModel {
   private entries: NormalizedSvnEntry[] = [];
   private info: SvnInfoResult | null = null;
   private ignoreMatcher: SvnIgnoreMatcher = SvnIgnoreMatcher.empty();
+  private applyIgnoreToTracked = false;
 
   constructor(
     wcRoot: string,
@@ -118,40 +119,41 @@ export class RepositoryModel {
     return extractBranchLabel(this.info);
   }
 
-  setIgnoreMatcher(matcher: SvnIgnoreMatcher): void {
-    this.ignoreMatcher = matcher;
-  }
-
-  getIgnoreMatcher(): SvnIgnoreMatcher {
-    return this.ignoreMatcher;
-  }
-
-  updateEntries(rawEntries: SvnStatusEntry[]): void {
-    const normalized: NormalizedSvnEntry[] = [];
-    const stageableKeys = new Set<string>();
-
-    for (const entry of rawEntries) {
-      const fsPath = path.isAbsolute(entry.path)
-        ? path.resolve(entry.path)
-        : path.resolve(this.wcRoot, entry.path);
-      const key = normalizePathKey(fsPath, this.platform);
-      const relativePath = path.relative(this.wcRoot, fsPath).split(path.sep).join('/') || '.';
-
-      const item: NormalizedSvnEntry = {
-        ...entry,
-        fsPath,
-        key,
-        relativePath,
-      };
-      normalized.push(item);
-
-      if (this.isStageableEntry(item)) {
-        stageableKeys.add(key);
-      }
+    setIgnoreMatcher(matcher: SvnIgnoreMatcher, applyToTracked = this.applyIgnoreToTracked): void {
+      this.ignoreMatcher = matcher;
+      this.applyIgnoreToTracked = applyToTracked;
     }
 
+    getIgnoreMatcher(): SvnIgnoreMatcher {
+      return this.ignoreMatcher;
+    }
+
+    updateEntries(rawEntries: SvnStatusEntry[]): void {
+      const normalized: NormalizedSvnEntry[] = [];
+      const stageableKeys = new Set<string>();
+
+      for(const entry of rawEntries) {
+        const fsPath = path.isAbsolute(entry.path)
+          ? path.resolve(entry.path)
+          : path.resolve(this.wcRoot, entry.path);
+        const key = normalizePathKey(fsPath, this.platform);
+        const relativePath = path.relative(this.wcRoot, fsPath).split(path.sep).join('/') || '.';
+
+        const item: NormalizedSvnEntry = {
+          ...entry,
+          fsPath,
+          key,
+          relativePath,
+        };
+        normalized.push(item);
+
+        if (this.isStageableEntry(item)) {
+          stageableKeys.add(key);
+        }
+      }
+
     // Prune staged items that were reverted, committed, or became conflicted/normal.
-    for (const key of Array.from(this.stagedKeys)) {
+    for(const key of Array.from(this.stagedKeys)) {
       if (!stageableKeys.has(key)) {
         this.stagedKeys.delete(key);
       }
@@ -187,17 +189,22 @@ export class RepositoryModel {
     };
 
     for (const entry of this.entries) {
-      if (this.isConflicted(entry)) {
-        result.conflicts.push(entry);
-        continue;
-      }
-
       if (entry.itemStatus === 'unversioned') {
         if (this.ignoreMatcher.isIgnored(entry.relativePath)) {
           result.ignored.push(entry);
         } else {
           result.unversioned.push(entry);
         }
+        continue;
+      }
+
+      if (this.applyIgnoreToTracked && this.ignoreMatcher.isIgnored(entry.relativePath)) {
+        result.ignored.push(entry);
+        continue;
+      }
+
+      if (this.isConflicted(entry)) {
+        result.conflicts.push(entry);
         continue;
       }
 

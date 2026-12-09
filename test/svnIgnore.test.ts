@@ -53,6 +53,20 @@ describe('SvnIgnoreMatcher', () => {
     expect(matcher.isIgnored('src/Program.cs')).toBe(false);
   });
 
+  it('matches SVN conflict backups and cache patterns without false positives on .resx or .cs', () => {
+    const matcher = new SvnIgnoreMatcher(
+      ['bin/', 'obj/', '*.cache', '*.r[0-9]*', '*.mine'].join('\n'),
+      'win32',
+    );
+
+    expect(matcher.isIgnored('Output/BLL.BanHang.dll.r654')).toBe(true);
+    expect(matcher.isIgnored('Output/BLL.BanHang.xml.mine')).toBe(true);
+    expect(matcher.isIgnored('02.MiddleTier/DAL/obj/Debug/DesignTime.cache')).toBe(true);
+    expect(matcher.isIgnored('02.MiddleTier/DAL/bin/Release/DAL.dll')).toBe(true);
+    expect(matcher.isIgnored('03.PresentionTier/CtlBH_XepTuyenXeGH_v2.resx')).toBe(false);
+    expect(matcher.isIgnored('02.MiddleTier/DAL/Report_2026.cs')).toBe(false);
+  });
+
   it('respects case sensitivity on POSIX platforms', () => {
     const matcher = new SvnIgnoreMatcher('Build.log\n', 'linux');
     expect(matcher.isIgnored('Build.log')).toBe(true);

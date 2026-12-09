@@ -419,7 +419,7 @@
         },
         {
           "command": "svnex.addToSvnIgnore",
-          "when": "view == svnex.changesView && viewItem == svnState:unversioned",
+          "when": "view == svnex.changesView && viewItem =~ /^svnState:(unversioned|changes|conflicted|missing)$/",
           "group": "2_modify@4"
         },
         {
@@ -605,7 +605,7 @@
         },
         {
           "command": "svnex.addToSvnIgnore",
-          "when": "scmProvider == svnex && scmResourceGroup == unversioned",
+          "when": "scmProvider == svnex && (scmResourceGroup == unversioned || scmResourceGroup == changes || scmResourceGroup == conflicts || scmResourceGroup == missing)",
           "group": "2_modify@4"
         },
         {
@@ -677,7 +677,12 @@
         "svnex.useSvnIgnoreFile": {
           "type": "boolean",
           "default": true,
-          "description": "Read gitignore-compatible rules from a root .svnignore file to filter Unversioned items."
+          "description": "Read gitignore-compatible rules from a root .svnignore file to filter items in SVNEX."
+        },
+        "svnex.applySvnIgnoreToTracked": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also filter tracked changes/conflicts (e.g. legacy committed bin/, obj/, .vs/, Output/ build artifacts) matching .svnignore out of SVNEX views."
         },
         "svnex.showIgnoredFiles": {
           "type": "boolean",

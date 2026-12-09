@@ -123,6 +123,10 @@ function isUseSvnIgnoreEnabled(): boolean {
   return vscode.workspace.getConfiguration('svnex').get<boolean>('useSvnIgnoreFile', true);
 }
 
+function isApplySvnIgnoreToTrackedEnabled(): boolean {
+  return vscode.workspace.getConfiguration('svnex').get<boolean>('applySvnIgnoreToTracked', true);
+}
+
 function isPathWithinRoot(fsPath: string, wcRoot: string): boolean {
   const normalizedTarget =
     process.platform === 'win32' ? path.resolve(fsPath).toLowerCase() : path.resolve(fsPath);
@@ -352,6 +356,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (
           e.affectsConfiguration('svnex.useSvnIgnoreFile') ||
+          e.affectsConfiguration('svnex.applySvnIgnoreToTracked') ||
           e.affectsConfiguration('svnex.showIgnoredFiles')
         ) {
           void this.reloadSvnIgnore();
@@ -412,7 +417,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
         return;
       }
 
-      this.model.setIgnoreMatcher(ignoreMatcher);
+      this.model.setIgnoreMatcher(ignoreMatcher, isApplySvnIgnoreToTrackedEnabled());
       if (infoResult) {
         this.model.updateInfo(parseSingleSvnInfoXml(infoResult.stdout));
         this.syncUiState();
@@ -600,7 +605,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
       return;
     }
     const matcher = await this.loadActiveIgnoreMatcher();
-    this.model.setIgnoreMatcher(matcher);
+    this.model.setIgnoreMatcher(matcher, isApplySvnIgnoreToTrackedEnabled());
     this.syncUiState();
     this.onDidRefreshEmitter.fire();
   }
