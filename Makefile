@@ -10,13 +10,14 @@ else
 	CODE := code
 endif
 
-.PHONY: help setup dev watch build fix format format-check lint lint-fix typecheck test test-watch check ls package install clean
+.PHONY: help setup dev watch bundle build fix format format-check lint lint-fix typecheck test test-watch check ls package install clean
 
 help:
 	@echo SVNEX Development Shortcuts:
+	@echo   make build        - Build production bundle (/build/extension.js) + .vsix (/build/)
+	@echo   make bundle       - Build production JS bundle only (/build/extension.js)
 	@echo   make dev          - Fast dev build with sourcemaps (/build)
 	@echo   make watch        - Watch src/ and rebuild automatically on save
-	@echo   make build        - Production minified build (/build/extension.js)
 	@echo   make fix          - Auto-format + ESLint --fix + TypeScript check
 	@echo   make format       - Format src/ and test/ with Prettier
 	@echo   make format-check - Verify Prettier formatting without writing
@@ -27,8 +28,8 @@ help:
 	@echo   make test-watch   - Run Vitest in interactive watch mode
 	@echo   make check        - Full verification (format-check, typecheck, lint, test, build)
 	@echo   make ls           - List files included in VSIX package
-	@echo   make package      - Package extension into .vsix installer
-	@echo   make install      - Package into build/svnex-dev.vsix and install to VS Code
+	@echo   make package      - Package extension into /build/svnex-<version>.vsix
+	@echo   make install      - Package into /build/svnex-dev.vsix and install to VS Code
 	@echo   make setup        - Install dependencies via npm ci
 	@echo   make clean        - Remove /build, out, coverage, and .vsix artifacts
 
@@ -41,8 +42,11 @@ dev:
 watch:
 	$(NPM) run watch
 
-build:
+bundle:
 	$(NPM) run build
+
+build:
+	$(NPX) vsce package --out build/
 
 format:
 	$(NPM) run format

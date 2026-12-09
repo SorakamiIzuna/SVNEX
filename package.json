@@ -732,7 +732,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "vscode:prepublish": "npm run build",
-    "package": "vsce package"
+    "package": "vsce package --out build/"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1"
