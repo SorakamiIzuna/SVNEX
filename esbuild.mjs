@@ -34,7 +34,7 @@ async function main() {
     sourcesContent: false,
     platform: 'node',
     target: 'node22',
-    outfile: 'dist/extension.js',
+    outfile: 'build/extension.js',
     external: ['vscode'],
     logLevel: 'silent',
     plugins: [esbuildProblemMatcherPlugin],

@@ -27,6 +27,7 @@ const IGNORED_WATCH_SEGMENTS = new Set([
   'packages',
   'bin',
   'obj',
+  'build',
   'dist',
   'out',
   'TestResults',

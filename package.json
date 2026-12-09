@@ -28,7 +28,7 @@
   "activationEvents": [
     "workspaceContains:**/.svn"
   ],
-  "main": "./dist/extension.js",
+  "main": "./build/extension.js",
   "contributes": {
     "viewsContainers": {
       "activitybar": [

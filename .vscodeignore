@@ -2,6 +2,7 @@
 .vscode-test/**
 src/**
 test/**
+dist/**
 node_modules/**
 .gitignore
 tsconfig.json
@@ -11,5 +12,7 @@ eslint.config.mjs
 .prettierrc.json
 ROADMAP.md
 **/*.ts
-!dist/*.js
+*.vsix
+build/*.vsix
+!build/*.js
 !media/**

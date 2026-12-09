@@ -13,6 +13,7 @@ const SKIPPED_SCAN_DIRS = new Set([
   '.git',
   '.svn',
   'node_modules',
+  'build',
   'dist',
   'out',
   '.vscode',
