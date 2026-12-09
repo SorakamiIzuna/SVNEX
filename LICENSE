@@ -1,22 +1,46 @@
-PROPRIETARY SOFTWARE LICENSE — ALL RIGHTS RESERVED
+PROPRIETARY SOFTWARE LICENSE — END-USER EXTENSION LICENSE
 
 Copyright (c) 2026 Hoang Tuan Anh (SVNEX). All rights reserved.
 
 NOTICE: This software, including all source code, compiled binaries, assets,
 icons, documentation, and accompanying files ("the Software"), is the sole and
-exclusive intellectual property of the Copyright Holder.
+exclusive intellectual property of the Copyright Holder and is licensed, not sold.
 
-RESTRICTIONS:
+1. GRANT OF LICENSE (END-USER USAGE):
+Subject to compliance with all terms of this License, the Copyright Holder grants
+you a non-exclusive, non-transferable, revocable, royalty-free license to download,
+install, and execute the compiled extension package ("the Software") solely for
+use inside compatible IDEs (such as Visual Studio Code and Antigravity IDE) for
+personal, internal, or commercial software development, provided the Software is
+obtained from an official distribution channel authorized by the Copyright Holder
+(including Visual Studio Marketplace, Open VSX Registry, or official releases
+published by the Copyright Holder).
+
+2. RESTRICTIONS:
 Without explicit prior written permission from the Copyright Holder, no person
-or entity is granted any license or right to:
-1. Use, install, execute, or deploy the Software (in whole or in part),
-   whether for personal, internal, or commercial purposes;
-2. Copy, reproduce, distribute, publish, sell, rent, lease, sublicense, or
-   otherwise transfer the Software to any third party;
-3. Modify, adapt, translate, reverse engineer, decompile, disassemble, or create
-   derivative works based on the Software.
+or entity may:
+a. Copy, reproduce, redistribute, republish, mirror, sell, rent, lease,
+   sublicense, or otherwise transfer the Software (in whole or in part) to any
+   third party, or host it on unauthorized registries or distribution sites;
+b. Modify, adapt, translate, reverse engineer, decompile, disassemble, or create
+   derivative works based on the Software, except to the limited extent expressly
+   permitted by applicable mandatory law;
+c. Remove, obscure, or alter any copyright notices, branding, or proprietary
+   legends contained in the Software.
 
-NO WARRANTY:
+3. THIRD-PARTY SOFTWARE:
+Any third-party open-source libraries bundled with the Software remain governed
+by their respective licenses. External tools invoked by the Software on your
+system (such as Apache Subversion or TortoiseSVN) are separate products governed
+by their own respective terms.
+
+4. TERMINATION:
+This License is effective until terminated. Your rights under this License will
+terminate automatically without notice if you fail to comply with any of its
+terms. Upon termination, you must cease all use of the Software and uninstall all
+copies in your possession.
+
+5. NO WARRANTY & LIMITATION OF LIABILITY:
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
