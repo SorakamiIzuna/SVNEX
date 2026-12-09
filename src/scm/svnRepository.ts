@@ -14,18 +14,22 @@ import { RepositoryModel } from './repositoryModel';
 import { SVN_IGNORE_FILENAME, SvnIgnoreMatcher, loadSvnIgnoreMatcher } from './svnIgnore';
 
 const STAGED_STATE_KEY_PREFIX = 'svnex.stagedPaths:';
-const REFRESH_DEBOUNCE_MS = 800;
+const REFRESH_DEBOUNCE_MS = 1200;
 const STATUS_TIMEOUT_MS = 120_000;
 const IGNORED_WATCH_SEGMENTS = new Set([
   '.svn',
   '.git',
   '.vs',
+  '.codegraph',
+  '.agents',
+  '.codex',
   'node_modules',
   'packages',
   'bin',
   'obj',
   'dist',
   'out',
+  'TestResults',
 ]);
 
 function getResourceDecorations(
@@ -290,6 +294,17 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     return this.lastErrorMessage;
   }
 
+  private shouldSkipWatchedUri(fsPath: string): boolean {
+    if (shouldIgnoreWatchedPath(fsPath, this.wcRoot)) {
+      return true;
+    }
+    const rel = path.relative(this.wcRoot, fsPath).split(path.sep).join('/');
+    if (rel && !rel.startsWith('..') && this.model.getIgnoreMatcher().isIgnored(rel)) {
+      return true;
+    }
+    return false;
+  }
+
   private setupWatchers(): void {
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(this.wcRoot, '**/*'),
@@ -307,7 +322,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
         }
         return;
       }
-      if (shouldIgnoreWatchedPath(uri.fsPath, this.wcRoot)) {
+      if (this.shouldSkipWatchedUri(uri.fsPath)) {
         return;
       }
       this.scheduleRefresh();
@@ -330,7 +345,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
           }
           return;
         }
-        if (!shouldIgnoreWatchedPath(doc.uri.fsPath, this.wcRoot)) {
+        if (!this.shouldSkipWatchedUri(doc.uri.fsPath)) {
           this.scheduleRefresh();
         }
       }),
@@ -404,15 +419,16 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
         this.onDidRefreshEmitter.fire();
       }
 
-      const statusResult = await vscode.window.withProgress(
-        { location: { viewId: 'svnex.changesView' } },
-        () =>
-          this.runner.run(['status', '--xml'], {
-            cwd: this.wcRoot,
-            mode: 'read',
-            timeoutMs: STATUS_TIMEOUT_MS,
-          }),
-      );
+      const runStatus = () =>
+        this.runner.run(['status', '--xml'], {
+          cwd: this.wcRoot,
+          mode: 'read',
+          timeoutMs: STATUS_TIMEOUT_MS,
+        });
+
+      const statusResult = !this.hasLoadedOnce
+        ? await vscode.window.withProgress({ location: { viewId: 'svnex.changesView' } }, runStatus)
+        : await runStatus();
 
       if (this.disposed) {
         return;

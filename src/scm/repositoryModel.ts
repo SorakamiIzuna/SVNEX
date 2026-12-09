@@ -122,6 +122,10 @@ export class RepositoryModel {
     this.ignoreMatcher = matcher;
   }
 
+  getIgnoreMatcher(): SvnIgnoreMatcher {
+    return this.ignoreMatcher;
+  }
+
   updateEntries(rawEntries: SvnStatusEntry[]): void {
     const normalized: NormalizedSvnEntry[] = [];
     const stageableKeys = new Set<string>();
