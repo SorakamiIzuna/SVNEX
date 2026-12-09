@@ -172,4 +172,29 @@ describe('RepositoryModel', () => {
       source: 'all-changes',
     });
   });
+
+  it('merges targeted status updates incrementally without wiping unrelated entries', () => {
+    const model = new RepositoryModel(wcRoot, { platform: 'win32' });
+    model.updateEntries([
+      makeEntry('a.cs', 'modified'),
+      makeEntry('b.cs', 'unversioned'),
+      makeEntry('c.cs', 'modified'),
+    ]);
+    model.stagePaths([path.join(wcRoot, 'a.cs')]);
+
+    // Simulate `svn add b.cs` + targeted `svn status --xml b.cs`
+    model.mergeTargetedEntries([path.join(wcRoot, 'b.cs')], [makeEntry('b.cs', 'added')]);
+    model.stagePaths([path.join(wcRoot, 'b.cs')]);
+
+    let grouped = model.classifyEntries();
+    expect(grouped.staged.map((e) => e.relativePath)).toEqual(['a.cs', 'b.cs']);
+    expect(grouped.changes.map((e) => e.relativePath)).toEqual(['c.cs']);
+    expect(grouped.unversioned).toEqual([]);
+
+    // Simulate `svn revert c.cs` -> empty targeted status removes `c.cs`
+    model.mergeTargetedEntries([path.join(wcRoot, 'c.cs')], []);
+    grouped = model.classifyEntries();
+    expect(grouped.staged.map((e) => e.relativePath)).toEqual(['a.cs', 'b.cs']);
+    expect(grouped.changes).toEqual([]);
+  });
 });

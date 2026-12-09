@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { findWorkingCopyRoot } from '../src/svn/svnFinder';
 import { parseSingleSvnInfoXml, parseSvnStatusXml } from '../src/svn/svnParser';
-import { KeyedMutexQueue, SvnRunner } from '../src/svn/svnRunner';
+import { KeyedMutexQueue, SvnRunner, escapeSvnPegPath } from '../src/svn/svnRunner';
 import { SvnCommandError } from '../src/svn/types';
 import { createTempSvnSandbox, type TempSvnSandbox } from './helpers/svnTestHarness';
 
@@ -46,6 +46,11 @@ describe('KeyedMutexQueue', () => {
 
     expect(events).toEqual(['start-1', 'end-1', 'start-2', 'end-2']);
     expect(queue.activeQueueCount).toBe(0);
+  });
+
+  it('escapes @ peg revision characters in local paths', () => {
+    expect(escapeSvnPegPath('E:\\repo\\logo@2x.png')).toBe('E:\\repo\\logo@2x.png@');
+    expect(escapeSvnPegPath('E:\\repo\\normal.cs')).toBe('E:\\repo\\normal.cs');
   });
 });
 

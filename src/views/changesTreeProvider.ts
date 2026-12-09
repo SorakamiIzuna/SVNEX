@@ -129,6 +129,7 @@ export class ChangesTreeProvider
         path.basename(element.repo.wcRoot),
         vscode.TreeItemCollapsibleState.Expanded,
       );
+      item.id = `repo:${element.repo.wcRoot}`;
       item.description = `${element.repo.getBranchLabel()}${revText} (${count})`;
       item.tooltip = element.repo.wcRoot;
       item.iconPath = new vscode.ThemeIcon('repo');
@@ -143,12 +144,14 @@ export class ChangesTreeProvider
           ? vscode.TreeItemCollapsibleState.Expanded
           : vscode.TreeItemCollapsibleState.Collapsed,
       );
+      item.id = `group:${element.repo.wcRoot}:${element.groupKind}`;
       item.description = String(element.entries.length);
       item.contextValue = `svnGroup:${element.groupKind}`;
       return item;
     }
 
     const item = new vscode.TreeItem(element.resourceUri, vscode.TreeItemCollapsibleState.None);
+    item.id = `file:${element.repo.wcRoot}:${element.groupKind}:${element.entry.key}`;
     const relDir = path.posix.dirname(element.entry.relativePath);
     item.description = relDir === '.' ? '' : relDir;
     item.tooltip = `${element.entry.relativePath} (${element.entry.itemStatus})`;

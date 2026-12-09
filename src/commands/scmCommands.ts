@@ -267,7 +267,31 @@ export function registerScmCommands(
       return;
     }
     try {
-      await repo.stageAll();
+      // If invoked inline on a specific group (e.g. `Changes` or `Unversioned`), stage only that group.
+      const groupEntries =
+        arg &&
+        typeof arg === 'object' &&
+        'kind' in arg &&
+        arg.kind === 'group' &&
+        'entries' in arg &&
+        Array.isArray(arg.entries)
+          ? arg.entries
+              .map((entry) =>
+                entry &&
+                typeof entry === 'object' &&
+                'fsPath' in entry &&
+                typeof entry.fsPath === 'string'
+                  ? entry.fsPath
+                  : undefined,
+              )
+              .filter((p): p is string => Boolean(p))
+          : null;
+
+      if (groupEntries) {
+        await repo.stage(groupEntries);
+      } else {
+        await repo.stageAll();
+      }
     } catch (error) {
       await handleCommandError(error, repo, output);
     }
@@ -417,8 +441,34 @@ export function registerScmCommands(
       return;
     }
 
+    const groupEntries =
+      arg &&
+      typeof arg === 'object' &&
+      'kind' in arg &&
+      arg.kind === 'group' &&
+      'entries' in arg &&
+      Array.isArray(arg.entries)
+        ? arg.entries
+            .map((entry) =>
+              entry &&
+              typeof entry === 'object' &&
+              'fsPath' in entry &&
+              typeof entry.fsPath === 'string'
+                ? entry.fsPath
+                : undefined,
+            )
+            .filter((p): p is string => Boolean(p))
+        : null;
+
+    if (groupEntries && groupEntries.length === 0) {
+      return;
+    }
+
+    const confirmMessage = groupEntries
+      ? `Discard ${groupEntries.length} unstaged change(s) in "${path.basename(repo.wcRoot)}"?`
+      : `Discard ALL local SVN changes in "${path.basename(repo.wcRoot)}"?`;
     const confirmed = await vscode.window.showWarningMessage(
-      `Discard ALL local SVN changes in "${path.basename(repo.wcRoot)}"?`,
+      confirmMessage,
       { modal: true },
       'Revert All',
     );
@@ -427,7 +477,11 @@ export function registerScmCommands(
     }
 
     try {
-      await repo.revertAll();
+      if (groupEntries) {
+        await repo.revert(groupEntries);
+      } else {
+        await repo.revertAll();
+      }
     } catch (error) {
       await handleCommandError(error, repo, output);
     }

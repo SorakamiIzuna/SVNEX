@@ -166,6 +166,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   private refreshing = false;
   private hasLoadedOnce = false;
   private lastErrorMessage: string | undefined;
+  private readonly pendingAddKeys = new Set<string>();
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   private refreshInFlight: Promise<void> | undefined;
   private refreshQueued = false;
@@ -634,29 +635,116 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     return isPathWithinRoot(fsPath, this.wcRoot);
   }
 
+  private async refreshTargeted(targetPaths: string[], includeInfo = false): Promise<void> {
+    if (this.disposed || targetPaths.length === 0) {
+      return;
+    }
+
+    try {
+      const [statusResult, infoResult] = await Promise.all([
+        this.runner.runWithTargets(['status', '--xml'], targetPaths, {
+          cwd: this.wcRoot,
+          mode: 'read',
+        }),
+        includeInfo
+          ? this.runner
+            .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
+            .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      if (this.disposed) {
+        return;
+      }
+
+      if (infoResult) {
+        this.model.updateInfo(parseSingleSvnInfoXml(infoResult.stdout));
+      }
+
+      const parsedStatus = parseSvnStatusXml(statusResult.stdout);
+      const freshEntries = parsedStatus.flatMap((group) => group.entries);
+      this.model.mergeTargetedEntries(targetPaths, freshEntries);
+      await this.persistStagedPaths();
+      this.syncUiState();
+      this.onDidRefreshEmitter.fire();
+
+      if (this.refreshInFlight) {
+        this.refreshQueued = true;
+      }
+    } catch {
+      // Fallback to full refresh if targeted status fails for any path.
+      await this.refresh();
+    }
+  }
+
   async stage(fsPaths: string[]): Promise<void> {
     if (fsPaths.length === 0) {
       return;
     }
 
+    const trackedPaths: string[] = [];
     const toAdd: string[] = [];
+
     for (const p of fsPaths) {
       const entry = this.model.findEntryByPath(p);
       if (entry?.itemStatus === 'unversioned') {
-        toAdd.push(entry.fsPath);
+        if (!this.pendingAddKeys.has(entry.key)) {
+          this.pendingAddKeys.add(entry.key);
+          toAdd.push(entry.fsPath);
+        }
+      } else {
+        trackedPaths.push(entry?.fsPath ?? p);
       }
     }
 
-    if (toAdd.length > 0) {
-      await this.runner.run(['add', '--parents', ...toAdd], {
-        cwd: this.wcRoot,
-        mode: 'write',
-      });
+    if (trackedPaths.length > 0) {
+      this.model.stagePaths(trackedPaths);
+      this.syncUiState();
+      this.onDidRefreshEmitter.fire();
+      await this.persistStagedPaths();
     }
 
-    this.model.stagePaths(fsPaths);
-    await this.persistStagedPaths();
-    await this.refresh();
+    if (toAdd.length > 0) {
+      try {
+        await this.runner.runWithTargets(['add', '--parents'], toAdd, {
+          cwd: this.wcRoot,
+          mode: 'write',
+        });
+
+        try {
+          const statusResult = await this.runner.runWithTargets(['status', '--xml'], toAdd, {
+            cwd: this.wcRoot,
+            mode: 'read',
+          });
+          const freshEntries = parseSvnStatusXml(statusResult.stdout).flatMap((g) => g.entries);
+          this.model.mergeTargetedEntries(toAdd, freshEntries);
+          const addedPaths = freshEntries
+            .filter((entry) => entry.itemStatus !== 'normal')
+            .map((entry) => entry.path);
+          this.model.stagePaths([...toAdd, ...addedPaths]);
+          this.syncUiState();
+          this.onDidRefreshEmitter.fire();
+          await this.persistStagedPaths();
+
+          if (this.refreshInFlight) {
+            this.refreshQueued = true;
+          }
+        } catch {
+          this.model.stagePaths(toAdd);
+          await this.persistStagedPaths();
+          await this.refresh();
+        }
+      } finally {
+        for (const addedPath of toAdd) {
+          const entry = this.model.findEntryByPath(addedPath);
+          if (entry) {
+            this.pendingAddKeys.delete(entry.key);
+          } else {
+            this.pendingAddKeys.clear();
+          }
+        }
+      }
+    }
   }
 
   async stageAll(): Promise<void> {
@@ -669,124 +757,124 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   }
 
   async unstage(fsPaths: string[]): Promise<void> {
+    if (fsPaths.length === 0) {
+      return;
+    }
     this.model.unstagePaths(fsPaths);
-    await this.persistStagedPaths();
     this.syncUiState();
     this.onDidRefreshEmitter.fire();
+    await this.persistStagedPaths();
   }
 
   async unstageAll(): Promise<void> {
     this.model.unstageAll();
-    await this.persistStagedPaths();
     this.syncUiState();
     this.onDidRefreshEmitter.fire();
+    await this.persistStagedPaths();
   }
 
   async add(fsPaths: string[]): Promise<void> {
     if (fsPaths.length === 0) {
       return;
     }
-    await this.runner.run(['add', '--parents', ...fsPaths], {
-      cwd: this.wcRoot,
-      mode: 'write',
-    });
-    await this.refresh();
-  }
+      await this.runner.runWithTargets(['add', '--parents'], fsPaths, {
+        cwd: this.wcRoot,
+        mode: 'write',
+      });
+      await this.refreshTargeted(fsPaths);
+    }
 
-  async delete(fsPaths: string[], force = false): Promise<void> {
-    if (fsPaths.length === 0) {
+  async delete (fsPaths: string[], force = false): Promise < void> {
+      if(fsPaths.length === 0) {
       return;
     }
-    const args = force ? ['delete', '--force', ...fsPaths] : ['delete', ...fsPaths];
-    await this.runner.run(args, {
-      cwd: this.wcRoot,
-      mode: 'write',
-    });
-    this.model.unstagePaths(fsPaths);
-    await this.persistStagedPaths();
-    await this.refresh();
-  }
+      const baseArgs = force ? ['delete', '--force'] : ['delete'];
+      await this.runner.runWithTargets(baseArgs, fsPaths, {
+        cwd: this.wcRoot,
+        mode: 'write',
+      });
+      this.model.unstagePaths(fsPaths);
+      await this.refreshTargeted(fsPaths);
+    }
 
-  async revert(fsPaths: string[]): Promise<void> {
-    if (fsPaths.length === 0) {
+  async revert(fsPaths: string[]): Promise < void> {
+      if(fsPaths.length === 0) {
       return;
     }
-    await this.runner.run(['revert', ...fsPaths], {
-      cwd: this.wcRoot,
-      mode: 'write',
-    });
-    this.model.unstagePaths(fsPaths);
-    this.contentProvider.invalidateMany(
-      fsPaths.map((p) => vscode.Uri.file(p)),
-      this.wcRoot,
-    );
-    await this.persistStagedPaths();
-    await this.refresh();
-  }
+      await this.runner.runWithTargets(['revert'], fsPaths, {
+        cwd: this.wcRoot,
+        mode: 'write',
+      });
+      this.model.unstagePaths(fsPaths);
+      this.contentProvider.invalidateMany(
+        fsPaths.map((p) => vscode.Uri.file(p)),
+        this.wcRoot,
+      );
+      await this.refreshTargeted(fsPaths);
+    }
 
-  async revertAll(): Promise<void> {
-    await this.runner.run(['revert', '-R', this.wcRoot], {
-      cwd: this.wcRoot,
-      mode: 'write',
-    });
-    this.model.unstageAll();
-    await this.persistStagedPaths();
-    await this.refresh();
-  }
+  async revertAll(): Promise < void> {
+      await this.runner.run(['revert', '-R', this.wcRoot], {
+        cwd: this.wcRoot,
+        mode: 'write',
+      });
+      this.model.unstageAll();
+      await this.persistStagedPaths();
+      await this.refresh();
+    }
 
   async commit(
-    message: string,
-    targets: string[],
-    token?: vscode.CancellationToken,
-  ): Promise<void> {
-    await this.runner.commit({
-      cwd: this.wcRoot,
-      message,
-      targets,
-      token,
-    });
-    this.model.unstagePaths(targets);
-    this.contentProvider.invalidateMany(
-      targets.map((p) => vscode.Uri.file(p)),
-      this.wcRoot,
-    );
-    this.setCommitMessage('');
-    await this.persistStagedPaths();
-    await this.refresh();
-  }
+      message: string,
+      targets: string[],
+      token ?: vscode.CancellationToken,
+    ): Promise < void> {
+      await this.runner.commit({
+        cwd: this.wcRoot,
+        message,
+        targets,
+        token,
+      });
+      this.model.unstagePaths(targets);
+      this.contentProvider.invalidateMany(
+        targets.map((p) => vscode.Uri.file(p)),
+        this.wcRoot,
+      );
+      this.setCommitMessage('');
+      await this.refreshTargeted(targets, true);
+    }
 
-  async update(token?: vscode.CancellationToken): Promise<string> {
-    const result = await this.runner.run(['update', '--accept', 'postpone', this.wcRoot], {
-      cwd: this.wcRoot,
-      mode: 'write',
-      token,
-    });
-    this.contentProvider.invalidateMany(
-      this.model.getAllEntries().map((e) => vscode.Uri.file(e.fsPath)),
-      this.wcRoot,
-    );
-    await this.refresh();
-    return result.stdout.trim();
-  }
+  async update(token ?: vscode.CancellationToken): Promise < string > {
+      const result = await this.runner.run(['update', '--accept', 'postpone', this.wcRoot], {
+        cwd: this.wcRoot,
+        mode: 'write',
+        token,
+      });
+      this.contentProvider.invalidateMany(
+        this.model.getAllEntries().map((e) => vscode.Uri.file(e.fsPath)),
+        this.wcRoot,
+      );
+      await this.refresh();
+      return result.stdout.trim();
+    }
 
-  async cleanup(): Promise<void> {
-    await this.runner.run(['cleanup', this.wcRoot], {
-      cwd: this.wcRoot,
-      mode: 'write',
-    });
-    await this.refresh();
-  }
+  async cleanup(): Promise < void> {
+      await this.runner.run(['cleanup', this.wcRoot], {
+        cwd: this.wcRoot,
+        mode: 'write',
+      });
+      await this.refresh();
+    }
 
-  private async persistStagedPaths(): Promise<void> {
-    await this.workspaceState.update(
-      `${STAGED_STATE_KEY_PREFIX}${this.wcRoot}`,
-      this.model.getStagedPaths(),
-    );
-  }
+  private async persistStagedPaths(): Promise < void> {
+      await this.workspaceState.update(
+        `${STAGED_STATE_KEY_PREFIX}${this.wcRoot}`,
+        this.model.getStagedPaths(),
+      );
+    }
 
   dispose(): void {
-    this.disposed = true;
-    if (this.refreshTimer !== undefined) {
+      this.disposed = true;
+      if(this.refreshTimer !== undefined) {
       clearTimeout(this.refreshTimer);
     }
     this.disableScmView();

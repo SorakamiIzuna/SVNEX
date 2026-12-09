@@ -86,6 +86,13 @@ function formatCommandDisplay(args: string[]): string {
 }
 
 /**
+ * Escapes SVN peg-revision `@` characters in local filesystem paths by appending a trailing `@`.
+ */
+export function escapeSvnPegPath(targetPath: string): string {
+  return targetPath.includes('@') && !targetPath.endsWith('@') ? `${targetPath}@` : targetPath;
+}
+
+/**
  * Executes SVN CLI commands safely with UTF-8 output, cancellation, timeout handling,
  * and serialized write queues to prevent `.svn/wc.db` lock collisions.
  */
@@ -104,47 +111,62 @@ export class SvnRunner {
   }
 
   /**
+   * Executes an SVN command targeting `targets`, automatically switching to a temporary
+   * UTF-8 `--targets` file when the list is large so Windows command-line limits are never hit.
+   */
+  async runWithTargets(
+    baseArgs: string[],
+    targets: string[],
+    options: SvnRunOptions,
+  ): Promise<SvnRunResult> {
+    const cleanTargets = targets.filter(Boolean).map(escapeSvnPegPath);
+    if (cleanTargets.length === 0) {
+      return this.run(baseArgs, options);
+    }
+
+    const joinedLength = cleanTargets.reduce((sum, item) => sum + item.length + 3, 0);
+    if (
+      cleanTargets.length <= TARGETS_FILE_THRESHOLD &&
+      joinedLength <= COMMAND_LINE_CHAR_THRESHOLD
+    ) {
+      return this.run([...baseArgs, ...cleanTargets], options);
+    }
+
+    const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const targetsFile = path.join(os.tmpdir(), `svnex-targets-${uniqueSuffix}.txt`);
+    try {
+      await fs.writeFile(targetsFile, cleanTargets.join('\n'), { encoding: 'utf8' });
+      return await this.run([...baseArgs, '--targets', targetsFile], options);
+    } finally {
+      await fs.unlink(targetsFile).catch(() => {});
+    }
+  }
+
+  /**
    * Commits local modifications using a temporary UTF-8 message file (`-F ... --encoding UTF-8`)
    * so multiline messages, quotes, and non-ASCII characters work reliably across Windows codepages.
    */
   async commit(options: SvnCommitOptions): Promise<SvnRunResult> {
-    const tempFiles: string[] = [];
     const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const messageFile = path.join(os.tmpdir(), `svnex-commit-msg-${uniqueSuffix}.txt`);
 
     try {
-      const messageFile = path.join(os.tmpdir(), `svnex-commit-msg-${uniqueSuffix}.txt`);
       await fs.writeFile(messageFile, options.message, { encoding: 'utf8' });
-      tempFiles.push(messageFile);
-
-      const args = ['commit', '-F', messageFile, '--encoding', 'UTF-8'];
       const targets = options.targets?.filter(Boolean) ?? [];
-
-      if (targets.length > 0) {
-        const joinedLength = targets.reduce((sum, item) => sum + item.length + 3, 0);
-        if (targets.length > TARGETS_FILE_THRESHOLD || joinedLength > COMMAND_LINE_CHAR_THRESHOLD) {
-          const targetsFile = path.join(os.tmpdir(), `svnex-commit-targets-${uniqueSuffix}.txt`);
-          await fs.writeFile(targetsFile, targets.join('\n'), { encoding: 'utf8' });
-          tempFiles.push(targetsFile);
-          args.push('--targets', targetsFile);
-        } else {
-          args.push(...targets);
-        }
-      }
-
-      return await this.run(args, {
-        cwd: options.cwd,
-        mode: 'write',
-        timeoutMs: options.timeoutMs,
-        token: options.token,
-      });
-    } finally {
-      await Promise.all(
-        tempFiles.map((filePath) =>
-          fs.unlink(filePath).catch(() => {
-            // Best-effort cleanup of temp files.
-          }),
-        ),
+      return await this.runWithTargets(
+        ['commit', '-F', messageFile, '--encoding', 'UTF-8'],
+        targets,
+        {
+          cwd: options.cwd,
+          mode: 'write',
+          timeoutMs: options.timeoutMs,
+          token: options.token,
+        },
       );
+    } finally {
+      await fs.unlink(messageFile).catch(() => {
+        // Best-effort cleanup of temp file.
+      });
     }
   }
 
