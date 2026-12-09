@@ -4,7 +4,12 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { findWorkingCopyRoot } from '../src/svn/svnFinder';
 import { parseSingleSvnInfoXml, parseSvnStatusXml } from '../src/svn/svnParser';
-import { KeyedMutexQueue, SvnRunner, escapeSvnPegPath } from '../src/svn/svnRunner';
+import {
+  KeyedMutexQueue,
+  SvnRunner,
+  decodeSvnTextBuffer,
+  escapeSvnPegPath,
+} from '../src/svn/svnRunner';
 import { SvnCommandError } from '../src/svn/types';
 import { createTempSvnSandbox, type TempSvnSandbox } from './helpers/svnTestHarness';
 
@@ -51,6 +56,30 @@ describe('KeyedMutexQueue', () => {
   it('escapes @ peg revision characters in local paths', () => {
     expect(escapeSvnPegPath('E:\\repo\\logo@2x.png')).toBe('E:\\repo\\logo@2x.png@');
     expect(escapeSvnPegPath('E:\\repo\\normal.cs')).toBe('E:\\repo\\normal.cs');
+  });
+});
+
+describe('decodeSvnTextBuffer', () => {
+  it('decodes UTF-8 BOM, UTF-16 LE BOM, UTF-16 BE BOM, BOM-less UTF-16, and Windows-1252 accurately', () => {
+    const sample = 'using System;\r\n// Tiếng Việt\r\n';
+
+    const utf8Bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(sample, 'utf8')]);
+    expect(decodeSvnTextBuffer(utf8Bom)).toBe(sample);
+
+    const utf16LeBom = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(sample, 'utf16le')]);
+    expect(decodeSvnTextBuffer(utf16LeBom)).toBe(sample);
+    expect(decodeSvnTextBuffer(utf16LeBom)).not.toContain('\0');
+
+    const beBody = Buffer.from(sample, 'utf16le');
+    beBody.swap16();
+    const utf16BeBom = Buffer.concat([Buffer.from([0xfe, 0xff]), beBody]);
+    expect(decodeSvnTextBuffer(utf16BeBom)).toBe(sample);
+
+    const bomLessUtf16Le = Buffer.from('using System;\r\nclass Form1 {}\r\n', 'utf16le');
+    expect(decodeSvnTextBuffer(bomLessUtf16Le)).toBe('using System;\r\nclass Form1 {}\r\n');
+
+    // Legacy Windows-1252 (0xE9 = 'é') without UTF-8 validity falls back cleanly
+    expect(decodeSvnTextBuffer(Buffer.from([0x63, 0x61, 0x66, 0xe9]))).toBe('café');
   });
 });
 
@@ -152,5 +181,27 @@ describe('SvnRunner integration (real local SVN repository)', () => {
         },
       }),
     ).rejects.toBeInstanceOf(SvnCommandError);
+  });
+
+  it('reads UTF-16 LE BOM WinForms C# files cleanly via runBuffer without NUL byte corruption', async () => {
+    const sb = await createTempSvnSandbox();
+    sandboxes.push(sb);
+
+    const csPath = path.join(sb.wcDir, 'FormMain.cs');
+    const originalContent = '\r\nusing System;\r\nnamespace App {\r\n  class FormMain {}\r\n}\r\n';
+    const utf16Bytes = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from(originalContent, 'utf16le'),
+    ]);
+    await fs.writeFile(csPath, utf16Bytes);
+    await sb.runner.run(['add', csPath], { cwd: sb.wcDir, mode: 'write' });
+    await sb.runner.commit({ cwd: sb.wcDir, message: 'add utf16 cs', targets: [csPath] });
+
+    const catRes = await sb.runner.runBuffer(['cat', '-r', 'BASE', csPath], {
+      cwd: sb.wcDir,
+      mode: 'read',
+    });
+    expect(decodeSvnTextBuffer(catRes.stdoutBuffer)).toBe(originalContent);
+    expect(decodeSvnTextBuffer(catRes.stdoutBuffer)).not.toContain('\0');
   });
 });

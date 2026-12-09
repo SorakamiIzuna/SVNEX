@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import type {
   CancellationTokenLike,
   LoggerLike,
+  SvnBufferResult,
   SvnErrorCode,
   SvnRunOptions,
   SvnRunResult,
@@ -92,6 +93,74 @@ export function escapeSvnPegPath(targetPath: string): string {
   return targetPath.includes('@') && !targetPath.endsWith('@') ? `${targetPath}@` : targetPath;
 }
 
+function stripLeadingBomChar(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/**
+ * Decodes file content bytes from `svn cat` using BOM detection (UTF-8 BOM, UTF-16 LE/BE),
+ * BOM-less UTF-16 null-byte heuristics, strict UTF-8, and Windows-1252 fallback.
+ */
+export function decodeSvnTextBuffer(buffer: Buffer): string {
+  if (buffer.length === 0) {
+    return '';
+  }
+
+  // UTF-8 BOM (EF BB BF)
+  if (buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf) {
+    return buffer.subarray(3).toString('utf8');
+  }
+
+  // UTF-16 LE BOM (FF FE)
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    const body = buffer.subarray(2);
+    const evenLen = body.length - (body.length % 2);
+    return stripLeadingBomChar(body.subarray(0, evenLen).toString('utf16le'));
+  }
+
+  // UTF-16 BE BOM (FE FF)
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    const body = buffer.subarray(2);
+    const evenLen = body.length - (body.length % 2);
+    const swapped = Buffer.from(body.subarray(0, evenLen));
+    swapped.swap16();
+    return stripLeadingBomChar(swapped.toString('utf16le'));
+  }
+
+  // Heuristic for BOM-less UTF-16 files
+  const sampleLen = Math.min(buffer.length, 1024);
+  const sample = buffer.subarray(0, sampleLen);
+  if (sample.includes(0) && buffer.length >= 2) {
+    const pairs = Math.floor(sample.length / 2);
+    let evenZeros = 0;
+    let oddZeros = 0;
+    for (let i = 0; i < pairs * 2; i += 2) {
+      if (sample[i] === 0) evenZeros += 1;
+      if (sample[i + 1] === 0) oddZeros += 1;
+    }
+    if (pairs > 0 && oddZeros >= pairs * 0.35 && evenZeros < pairs * 0.1) {
+      const evenLen = buffer.length - (buffer.length % 2);
+      return stripLeadingBomChar(buffer.subarray(0, evenLen).toString('utf16le'));
+    }
+    if (pairs > 0 && evenZeros >= pairs * 0.35 && oddZeros < pairs * 0.1) {
+      const evenLen = buffer.length - (buffer.length % 2);
+      const swapped = Buffer.from(buffer.subarray(0, evenLen));
+      swapped.swap16();
+      return stripLeadingBomChar(swapped.toString('utf16le'));
+    }
+  }
+
+  try {
+    return stripLeadingBomChar(new TextDecoder('utf-8', { fatal: true }).decode(buffer));
+  } catch {
+    try {
+      return stripLeadingBomChar(new TextDecoder('windows-1252').decode(buffer));
+    } catch {
+      return stripLeadingBomChar(buffer.toString('latin1'));
+    }
+  }
+}
+
 /**
  * Executes SVN CLI commands safely with UTF-8 output, cancellation, timeout handling,
  * and serialized write queues to prevent `.svn/wc.db` lock collisions.
@@ -102,12 +171,35 @@ export class SvnRunner {
   constructor(private readonly config: SvnRunnerConfig) {}
 
   async run(args: string[], options: SvnRunOptions): Promise<SvnRunResult> {
+    const res = await this.executeQueued(args, options, true);
+    return {
+      exitCode: res.exitCode,
+      stdout: res.stdoutBuffer.toString('utf8'),
+      stderr: res.stderr,
+      command: res.command,
+      durationMs: res.durationMs,
+    };
+  }
+
+  /**
+   * Executes an SVN command and preserves the raw `stdoutBuffer` without forcing UTF-8 decoding
+   * (used by `svn cat` so UTF-16/ANSI files diff accurately without `\0` byte corruption).
+   */
+  async runBuffer(args: string[], options: SvnRunOptions): Promise<SvnBufferResult> {
+    return this.executeQueued(args, options, false);
+  }
+
+  private async executeQueued(
+    args: string[],
+    options: SvnRunOptions,
+    logTextStdout: boolean,
+  ): Promise<SvnBufferResult> {
     const mode = options.mode ?? 'read';
     if (mode === 'write') {
       const queueKey = path.resolve(options.queueKey ?? options.cwd);
-      return this.writeQueue.run(queueKey, () => this.execute(args, options));
+      return this.writeQueue.run(queueKey, () => this.execute(args, options, logTextStdout));
     }
-    return this.execute(args, options);
+    return this.execute(args, options, logTextStdout);
   }
 
   /**
@@ -174,7 +266,11 @@ export class SvnRunner {
     return this.writeQueue.activeQueueCount;
   }
 
-  private async execute(args: string[], options: SvnRunOptions): Promise<SvnRunResult> {
+  private async execute(
+    args: string[],
+    options: SvnRunOptions,
+    logTextStdout: boolean,
+  ): Promise<SvnBufferResult> {
     if (options.token?.isCancellationRequested) {
       throw new SvnCommandError('SVN command cancelled before execution.', {
         code: 'CANCELLED',
@@ -202,7 +298,7 @@ export class SvnRunner {
     const timeoutMs = options.timeoutMs ?? this.config.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     const startTime = Date.now();
 
-    return new Promise<SvnRunResult>((resolve, reject) => {
+    return new Promise<SvnBufferResult>((resolve, reject) => {
       const child = spawn(svnPath, finalArgs, {
         cwd: options.cwd,
         shell: false,
@@ -284,7 +380,10 @@ export class SvnRunner {
         cleanup();
 
         const durationMs = Date.now() - startTime;
-        const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+        const stdoutBuffer = Buffer.concat(stdoutChunks);
+        const stdout = logTextStdout
+          ? stdoutBuffer.toString('utf8')
+          : `[binary ${stdoutBuffer.length} bytes]`;
         const stderr = Buffer.concat(stderrChunks).toString('utf8');
 
         this.logResult(commandDisplay, exitCode, durationMs, stdout, stderr);
@@ -294,7 +393,7 @@ export class SvnRunner {
             new SvnCommandError(`SVN command cancelled: ${commandDisplay}`, {
               code: 'CANCELLED',
               exitCode,
-              stdout,
+              stdout: stdoutBuffer.toString('utf8'),
               stderr,
               command: commandDisplay,
             }),
@@ -307,7 +406,7 @@ export class SvnRunner {
             new SvnCommandError(`SVN command timed out after ${timeoutMs}ms: ${commandDisplay}`, {
               code: 'TIMEOUT',
               exitCode,
-              stdout,
+              stdout: stdoutBuffer.toString('utf8'),
               stderr,
               command: commandDisplay,
             }),
@@ -323,7 +422,7 @@ export class SvnRunner {
             new SvnCommandError(summary, {
               code: errorCode,
               exitCode: code,
-              stdout,
+              stdout: stdoutBuffer.toString('utf8'),
               stderr,
               command: commandDisplay,
             }),
@@ -333,7 +432,7 @@ export class SvnRunner {
 
         resolve({
           exitCode: code,
-          stdout,
+          stdoutBuffer,
           stderr,
           command: commandDisplay,
           durationMs,

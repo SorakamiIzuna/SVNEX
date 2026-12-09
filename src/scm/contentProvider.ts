@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { findWorkingCopyRoot } from '../svn/svnFinder';
-import type { SvnRunner } from '../svn/svnRunner';
+import { type SvnRunner, decodeSvnTextBuffer, escapeSvnPegPath } from '../svn/svnRunner';
 
 export const SVN_BASE_SCHEME = 'svn-base';
 export const SVN_EMPTY_SCHEME = 'svn-empty';
@@ -68,13 +68,13 @@ export class SvnContentProvider implements vscode.TextDocumentContentProvider, v
     }
 
     try {
-      const catTarget = rev && targetUrl ? `${targetUrl}@${rev}` : fsPath;
-      const result = await this.runner.run(['cat', '-r', rev ?? 'BASE', catTarget], {
+      const catTarget = rev && targetUrl ? `${targetUrl}@${rev}` : escapeSvnPegPath(fsPath);
+      const result = await this.runner.runBuffer(['cat', '-r', rev ?? 'BASE', catTarget], {
         cwd: wcRoot,
         mode: 'read',
         token,
       });
-      return result.stdout;
+      return decodeSvnTextBuffer(result.stdoutBuffer);
     } catch {
       // Unversioned, newly added, or non-text entries have no BASE/revision content.
       return '';

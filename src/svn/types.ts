@@ -47,6 +47,14 @@ export interface SvnRunResult {
   durationMs: number;
 }
 
+export interface SvnBufferResult {
+  exitCode: number;
+  stdoutBuffer: Buffer;
+  stderr: string;
+  command: string;
+  durationMs: number;
+}
+
 export type SvnErrorCode =
   | 'SVN_NOT_FOUND'
   | 'CANCELLED'
