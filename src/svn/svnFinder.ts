@@ -70,12 +70,23 @@ function getStandardTortoiseProcCandidates(
   ];
 }
 
+function getPathEnv(env: NodeJS.ProcessEnv): string {
+  if (env.PATH) {
+    return env.PATH;
+  }
+  if (env.Path) {
+    return env.Path;
+  }
+  const entry = Object.entries(env).find(([key]) => key.toLowerCase() === 'path');
+  return entry?.[1] ?? '';
+}
+
 async function findInPath(
   binaryNames: string[],
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
 ): Promise<string | null> {
-  const pathEnv = env.PATH ?? env.Path ?? '';
+  const pathEnv = getPathEnv(env);
   if (!pathEnv) {
     return null;
   }

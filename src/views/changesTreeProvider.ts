@@ -106,6 +106,16 @@ export class ChangesTreeProvider
     } else {
       this.treeView.description = undefined;
     }
+
+    const erroredRepo = repos.find((r) => r.getLastError());
+    const refreshingRepo = repos.find((r) => r.isRefreshing());
+    if (erroredRepo) {
+      this.treeView.message = `SVN error: ${erroredRepo.getLastError()}`;
+    } else if (refreshingRepo && !refreshingRepo.hasLoadedStatus()) {
+      this.treeView.message = 'Scanning SVN working copy...';
+    } else {
+      this.treeView.message = undefined;
+    }
   }
 
   getTreeItem(element: SvnTreeNode): vscode.TreeItem {

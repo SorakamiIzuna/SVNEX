@@ -15,6 +15,9 @@ interface CommitViewState {
   message: string;
   branch: string;
   revision?: number;
+  isRefreshing: boolean;
+  hasLoadedStatus: boolean;
+  error?: string;
   counts: {
     conflicts: number;
     staged: number;
@@ -147,6 +150,8 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
         repos: [],
         message: '',
         branch: 'SVN',
+        isRefreshing: false,
+        hasLoadedStatus: false,
         counts: { conflicts: 0, staged: 0, changes: 0, unversioned: 0, missing: 0 },
       };
     }
@@ -163,6 +168,9 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
       message: active.getCommitMessage(),
       branch: active.getBranchLabel(),
       revision: active.getRevision(),
+      isRefreshing: active.isRefreshing(),
+      hasLoadedStatus: active.hasLoadedStatus(),
+      error: active.getLastError(),
       counts: {
         conflicts: grouped.conflicts.length,
         staged: grouped.staged.length,
@@ -412,7 +420,10 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
       }
 
       const parts = [];
-      if (c.conflicts > 0) {
+      if (state.error) {
+        summaryText.className = 'conflict-warn';
+        summaryText.textContent = state.error;
+      } else if (c.conflicts > 0) {
         summaryText.className = 'conflict-warn';
         summaryText.textContent = c.conflicts + ' conflict(s) — resolve before commit';
       } else {
@@ -421,7 +432,13 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
         if (c.changes > 0) parts.push(c.changes + ' changes');
         if (c.unversioned > 0) parts.push(c.unversioned + ' unversioned');
         if (c.missing > 0) parts.push(c.missing + ' missing');
-        summaryText.textContent = parts.length > 0 ? parts.join(' · ') : 'Working copy clean';
+        if (parts.length > 0) {
+          summaryText.textContent = parts.join(' · ');
+        } else if (state.isRefreshing && !state.hasLoadedStatus) {
+          summaryText.textContent = 'Scanning SVN status...';
+        } else {
+          summaryText.textContent = 'Working copy clean';
+        }
       }
     });
 

@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { findWorkingCopyRoot } from '../svn/svnFinder';
 import type { SvnRunner } from '../svn/svnRunner';
+import type { LoggerLike } from '../svn/types';
 import type { SvnContentProvider } from './contentProvider';
 import type { SvnFileDecorationProvider } from './decorationProvider';
 import { normalizePathKey } from './repositoryModel';
@@ -89,6 +90,7 @@ export class SvnRepositoryManager implements vscode.Disposable {
     private readonly contentProvider: SvnContentProvider,
     private readonly decorationProvider: SvnFileDecorationProvider,
     private readonly workspaceState: vscode.Memento,
+    private readonly logger?: LoggerLike,
   ) {
     this.disposables.push(
       this.onDidChangeRepositoriesEmitter,
@@ -265,6 +267,9 @@ export class SvnRepositoryManager implements vscode.Disposable {
         continue;
       }
       const roots = await discoverNestedWorkingCopies(folder.uri.fsPath);
+      this.logger?.appendLine(
+        `[discovery] ${folder.uri.fsPath} -> ${roots.length > 0 ? roots.join(', ') : 'no .svn found'}`,
+      );
       for (const root of roots) {
         discoveredRoots.set(normalizePathKey(root), root);
       }
@@ -314,20 +319,25 @@ export class SvnRepositoryManager implements vscode.Disposable {
       changed = true;
     }
 
-    await Promise.all(newRepos.map((repo) => repo.refresh()));
+    if (!this.activeRepoKey || !this.repositories.has(this.activeRepoKey)) {
+      this.activeRepoKey = this.repositories.keys().next().value;
+    }
+
+    // Update context & UI immediately before waiting for slow `svn status` scans.
+    await vscode.commands.executeCommand(
+      'setContext',
+      'svnex.hasRepositories',
+      this.repositories.size > 0,
+    );
 
     if (changed) {
-      if (!this.activeRepoKey || !this.repositories.has(this.activeRepoKey)) {
-        this.activeRepoKey = this.repositories.keys().next().value;
-      }
-      await vscode.commands.executeCommand(
-        'setContext',
-        'svnex.hasRepositories',
-        this.repositories.size > 0,
-      );
       this.syncGlobalDecorations();
       this.onDidChangeRepositoriesEmitter.fire();
       this.onDidChangeActiveRepositoryEmitter.fire(this.getActiveRepository());
+    }
+
+    for (const repo of newRepos) {
+      void repo.refresh();
     }
   }
 

@@ -13,7 +13,19 @@ import type {
 import { RepositoryModel } from './repositoryModel';
 
 const STAGED_STATE_KEY_PREFIX = 'svnex.stagedPaths:';
-const REFRESH_DEBOUNCE_MS = 350;
+const REFRESH_DEBOUNCE_MS = 800;
+const STATUS_TIMEOUT_MS = 120_000;
+const IGNORED_WATCH_SEGMENTS = new Set([
+  '.svn',
+  '.git',
+  '.vs',
+  'node_modules',
+  'packages',
+  'bin',
+  'obj',
+  'dist',
+  'out',
+]);
 
 function getResourceDecorations(
   entry: NormalizedSvnEntry,
@@ -85,9 +97,13 @@ function getResourceDecorations(
   };
 }
 
-function isInsideSvnMetadataDir(fsPath: string): boolean {
-  const segments = fsPath.split(/[\\/]/);
-  return segments.includes('.svn');
+function shouldIgnoreWatchedPath(fsPath: string, wcRoot: string): boolean {
+  const relative = path.relative(wcRoot, fsPath);
+  if (!relative || relative.startsWith('..')) {
+    return false;
+  }
+  const segments = relative.split(/[\\/]/);
+  return segments.some((segment) => IGNORED_WATCH_SEGMENTS.has(segment));
 }
 
 function isPathWithinRoot(fsPath: string, wcRoot: string): boolean {
@@ -126,6 +142,9 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   readonly onDidChangeCommitMessage = this.onDidChangeCommitMessageEmitter.event;
 
   private commitMessage = '';
+  private refreshing = false;
+  private hasLoadedOnce = false;
+  private lastErrorMessage: string | undefined;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   private refreshInFlight: Promise<void> | undefined;
   private refreshQueued = false;
@@ -246,13 +265,25 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     return this.model.getTotalVisibleCount();
   }
 
+  isRefreshing(): boolean {
+    return this.refreshing;
+  }
+
+  hasLoadedStatus(): boolean {
+    return this.hasLoadedOnce;
+  }
+
+  getLastError(): string | undefined {
+    return this.lastErrorMessage;
+  }
+
   private setupWatchers(): void {
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(this.wcRoot, '**/*'),
     );
 
     const scheduleIfRelevant = (uri: vscode.Uri) => {
-      if (uri.scheme !== 'file' || isInsideSvnMetadataDir(uri.fsPath)) {
+      if (uri.scheme !== 'file' || shouldIgnoreWatchedPath(uri.fsPath, this.wcRoot)) {
         return;
       }
       this.scheduleRefresh();
@@ -306,13 +337,15 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   }
 
   private async performRefresh(): Promise<void> {
+    this.refreshing = true;
+    this.lastErrorMessage = undefined;
+    this.onDidRefreshEmitter.fire();
+
     try {
-      const [statusResult, infoResult] = await Promise.all([
-        this.runner.run(['status', '--xml'], { cwd: this.wcRoot, mode: 'read' }),
-        this.runner
-          .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
-          .catch(() => null),
-      ]);
+      // Query fast local `svn info` first so branch/revision appear immediately.
+      const infoResult = await this.runner
+        .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
+        .catch(() => null);
 
       if (this.disposed) {
         return;
@@ -320,17 +353,38 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
 
       if (infoResult) {
         this.model.updateInfo(parseSingleSvnInfoXml(infoResult.stdout));
+        this.syncUiState();
+        this.onDidRefreshEmitter.fire();
+      }
+
+      const statusResult = await vscode.window.withProgress(
+        { location: { viewId: 'svnex.changesView' } },
+        () =>
+          this.runner.run(['status', '--xml'], {
+            cwd: this.wcRoot,
+            mode: 'read',
+            timeoutMs: STATUS_TIMEOUT_MS,
+          }),
+      );
+
+      if (this.disposed) {
+        return;
       }
 
       const parsedStatus = parseSvnStatusXml(statusResult.stdout);
       const allEntries = parsedStatus.flatMap((group) => group.entries);
       this.model.updateEntries(allEntries);
+      this.hasLoadedOnce = true;
 
       await this.persistStagedPaths();
       this.syncUiState();
-      this.onDidRefreshEmitter.fire();
-    } catch {
-      // Errors are logged by SvnRunner; keep last known UI state intact.
+    } catch (error) {
+      this.lastErrorMessage = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.refreshing = false;
+      if (!this.disposed) {
+        this.onDidRefreshEmitter.fire();
+      }
     }
   }
 

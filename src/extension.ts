@@ -36,11 +36,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const output = vscode.window.createOutputChannel('SVNEX');
   const finder = new SvnExecutableFinder();
 
+  let cachedSvnPath: string | null | undefined;
+  let cachedTortoisePath: string | null | undefined;
+
+  const configWatcher = vscode.workspace.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration('svnex.svnPath')) {
+      cachedSvnPath = undefined;
+    }
+    if (e.affectsConfiguration('svnex.tortoiseProcPath')) {
+      cachedTortoisePath = undefined;
+    }
+  });
+
   const runner = new SvnRunner({
     getSvnPath: async () => {
+      if (cachedSvnPath !== undefined) {
+        return cachedSvnPath;
+      }
       const cfg = readConfiguration();
       const found = await finder.findSvn({ customSvnPath: cfg.svnPath });
-      return found?.path ?? null;
+      cachedSvnPath = found?.path ?? null;
+      return cachedSvnPath;
     },
     defaultTimeoutMs: readConfiguration().commandTimeoutMs,
     logger: output,
@@ -48,11 +64,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   const tortoiseLauncher = new TortoiseLauncher(async () => {
+    if (cachedTortoisePath !== undefined) {
+      return cachedTortoisePath;
+    }
     const cfg = readConfiguration();
     const found = await finder.findTortoiseProc({
       customTortoiseProcPath: cfg.tortoiseProcPath,
     });
-    return found?.path ?? null;
+    cachedTortoisePath = found?.path ?? null;
+    return cachedTortoisePath;
   }, output);
 
   const contentProvider = new SvnContentProvider(runner);
@@ -62,6 +82,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     contentProvider,
     decorationProvider,
     context.workspaceState,
+    output,
   );
 
   const commitWebviewProvider = new CommitWebviewProvider(repositoryManager);
@@ -142,6 +163,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   context.subscriptions.push(
+    configWatcher,
     output,
     contentProvider,
     decorationProvider,
