@@ -12,3 +12,4 @@ eslint.config.mjs
 ROADMAP.md
 **/*.ts
 !dist/*.js
+!media/**

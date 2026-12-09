@@ -108,19 +108,24 @@ function isPathWithinRoot(fsPath: string, wcRoot: string): boolean {
 export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposable {
   readonly wcRoot: string;
   readonly rootUri: vscode.Uri;
-  readonly sourceControl: vscode.SourceControl;
+  readonly label: string;
 
-  readonly conflictsGroup: vscode.SourceControlResourceGroup;
-  readonly stagedGroup: vscode.SourceControlResourceGroup;
-  readonly changesGroup: vscode.SourceControlResourceGroup;
-  readonly unversionedGroup: vscode.SourceControlResourceGroup;
-  readonly missingGroup: vscode.SourceControlResourceGroup;
+  sourceControl: vscode.SourceControl | undefined;
+  conflictsGroup: vscode.SourceControlResourceGroup | undefined;
+  stagedGroup: vscode.SourceControlResourceGroup | undefined;
+  changesGroup: vscode.SourceControlResourceGroup | undefined;
+  unversionedGroup: vscode.SourceControlResourceGroup | undefined;
+  missingGroup: vscode.SourceControlResourceGroup | undefined;
 
   private readonly model: RepositoryModel;
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly scmDisposables: vscode.Disposable[] = [];
   private readonly onDidRefreshEmitter = new vscode.EventEmitter<void>();
   readonly onDidRefresh = this.onDidRefreshEmitter.event;
+  private readonly onDidChangeCommitMessageEmitter = new vscode.EventEmitter<string>();
+  readonly onDidChangeCommitMessage = this.onDidChangeCommitMessageEmitter.event;
 
+  private commitMessage = '';
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   private refreshInFlight: Promise<void> | undefined;
   private refreshQueued = false;
@@ -132,9 +137,11 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     private readonly runner: SvnRunner,
     private readonly contentProvider: SvnContentProvider,
     private readonly workspaceState: vscode.Memento,
+    enableScmIntegration = false,
   ) {
     this.wcRoot = path.resolve(wcRoot);
     this.rootUri = vscode.Uri.file(this.wcRoot);
+    this.label = label;
 
     const savedStaged = this.workspaceState.get<string[]>(
       `${STAGED_STATE_KEY_PREFIX}${this.wcRoot}`,
@@ -142,14 +149,37 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     );
     this.model = new RepositoryModel(this.wcRoot, { initialStagedPaths: savedStaged });
 
-    this.sourceControl = vscode.scm.createSourceControl('svnex', label, this.rootUri);
+    if (enableScmIntegration) {
+      this.enableScmView();
+    }
+
+    this.setupWatchers();
+    this.disposables.push(this.onDidRefreshEmitter, this.onDidChangeCommitMessageEmitter);
+  }
+
+  setScmIntegrationEnabled(enabled: boolean): void {
+    if (enabled && !this.sourceControl) {
+      this.enableScmView();
+      this.syncUiState();
+    } else if (!enabled && this.sourceControl) {
+      this.disableScmView();
+    }
+  }
+
+  private enableScmView(): void {
+    if (this.sourceControl) {
+      return;
+    }
+
+    this.sourceControl = vscode.scm.createSourceControl('svnex', this.label, this.rootUri);
     this.sourceControl.quickDiffProvider = this;
     this.sourceControl.acceptInputCommand = {
       command: 'svnex.commit',
       title: 'Commit',
       arguments: [this],
     };
-    this.sourceControl.inputBox.placeholder = `Message (Ctrl+Enter to commit on "${label}")`;
+    this.sourceControl.inputBox.value = this.commitMessage;
+    this.sourceControl.inputBox.placeholder = `Message (Ctrl+Enter to commit on "${this.label}")`;
 
     this.conflictsGroup = this.sourceControl.createResourceGroup('conflicts', 'Merge / Conflicts');
     this.conflictsGroup.hideWhenEmpty = true;
@@ -166,16 +196,54 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     this.missingGroup = this.sourceControl.createResourceGroup('missing', 'Missing');
     this.missingGroup.hideWhenEmpty = true;
 
-    this.setupWatchers();
-    this.disposables.push(
+    this.scmDisposables.push(
       this.sourceControl,
       this.conflictsGroup,
       this.stagedGroup,
       this.changesGroup,
       this.unversionedGroup,
       this.missingGroup,
-      this.onDidRefreshEmitter,
     );
+  }
+
+  private disableScmView(): void {
+    for (const d of this.scmDisposables) {
+      d.dispose();
+    }
+    this.scmDisposables.length = 0;
+    this.sourceControl = undefined;
+    this.conflictsGroup = undefined;
+    this.stagedGroup = undefined;
+    this.changesGroup = undefined;
+    this.unversionedGroup = undefined;
+    this.missingGroup = undefined;
+  }
+
+  getCommitMessage(): string {
+    if (this.sourceControl && this.sourceControl.inputBox.value !== this.commitMessage) {
+      return this.sourceControl.inputBox.value;
+    }
+    return this.commitMessage;
+  }
+
+  setCommitMessage(value: string): void {
+    this.commitMessage = value;
+    if (this.sourceControl && this.sourceControl.inputBox.value !== value) {
+      this.sourceControl.inputBox.value = value;
+    }
+    this.onDidChangeCommitMessageEmitter.fire(value);
+  }
+
+  getBranchLabel(): string {
+    return this.model.getBranchLabel();
+  }
+
+  getRevision(): number | undefined {
+    return this.model.getInfo()?.revision;
+  }
+
+  getTotalVisibleCount(): number {
+    return this.model.getTotalVisibleCount();
   }
 
   private setupWatchers(): void {
@@ -267,6 +335,17 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   }
 
   private syncUiState(): void {
+    if (
+      !this.sourceControl ||
+      !this.conflictsGroup ||
+      !this.stagedGroup ||
+      !this.changesGroup ||
+      !this.unversionedGroup ||
+      !this.missingGroup
+    ) {
+      return;
+    }
+
     const grouped = this.model.classifyEntries();
 
     this.conflictsGroup.resourceStates = grouped.conflicts.map((entry) =>
@@ -450,12 +529,14 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     this.model.unstagePaths(fsPaths);
     await this.persistStagedPaths();
     this.syncUiState();
+    this.onDidRefreshEmitter.fire();
   }
 
   async unstageAll(): Promise<void> {
     this.model.unstageAll();
     await this.persistStagedPaths();
     this.syncUiState();
+    this.onDidRefreshEmitter.fire();
   }
 
   async add(fsPaths: string[]): Promise<void> {
@@ -526,7 +607,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
       targets.map((p) => vscode.Uri.file(p)),
       this.wcRoot,
     );
-    this.sourceControl.inputBox.value = '';
+    this.setCommitMessage('');
     await this.persistStagedPaths();
     await this.refresh();
   }
@@ -565,6 +646,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     if (this.refreshTimer !== undefined) {
       clearTimeout(this.refreshTimer);
     }
+    this.disableScmView();
     for (const d of this.disposables) {
       d.dispose();
     }

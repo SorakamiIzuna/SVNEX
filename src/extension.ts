@@ -7,6 +7,9 @@ import { SvnExecutableFinder, findWorkingCopyRoot } from './svn/svnFinder';
 import { parseSingleSvnInfoXml } from './svn/svnParser';
 import { SvnRunner } from './svn/svnRunner';
 import { TortoiseLauncher } from './svn/tortoiseLauncher';
+import { ChangesTreeProvider } from './views/changesTreeProvider';
+import { CommitWebviewProvider } from './views/commitWebviewProvider';
+import { StatusBarController } from './views/statusBarController';
 
 interface ExtensionConfiguration {
   svnPath: string;
@@ -26,8 +29,8 @@ function readConfiguration(): ExtensionConfiguration {
 }
 
 /**
- * Activates the SVNEX extension: initializes SVN runner, SCM repositories,
- * Diff/QuickDiff/Decorations providers, and TortoiseSVN quick actions.
+ * Activates the SVNEX extension: initializes SVN runner, dedicated Activity Bar sidebar
+ * (Commit Webview + Changes TreeView), Status Bar, Diff/Decorations, and TortoiseSVN quick actions.
  */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const output = vscode.window.createOutputChannel('SVNEX');
@@ -60,6 +63,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     decorationProvider,
     context.workspaceState,
   );
+
+  const commitWebviewProvider = new CommitWebviewProvider(repositoryManager);
+  const changesTreeProvider = new ChangesTreeProvider(repositoryManager);
+  const changesTreeView = vscode.window.createTreeView(ChangesTreeProvider.viewId, {
+    treeDataProvider: changesTreeProvider,
+    showCollapseAll: true,
+    canSelectMany: true,
+  });
+  changesTreeProvider.attachTreeView(changesTreeView);
+
+  const statusBarController = new StatusBarController(repositoryManager);
 
   registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
 
@@ -132,6 +146,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     contentProvider,
     decorationProvider,
     repositoryManager,
+    commitWebviewProvider,
+    changesTreeProvider,
+    statusBarController,
+    vscode.window.registerWebviewViewProvider(
+      CommitWebviewProvider.viewType,
+      commitWebviewProvider,
+      { webviewOptions: { retainContextWhenHidden: true } },
+    ),
     vscode.workspace.registerTextDocumentContentProvider(SVN_BASE_SCHEME, contentProvider),
     vscode.workspace.registerTextDocumentContentProvider(SVN_EMPTY_SCHEME, contentProvider),
     vscode.window.registerFileDecorationProvider(decorationProvider),

@@ -62,15 +62,27 @@ async function discoverNestedWorkingCopies(folderPath: string, maxDepth = 2): Pr
   return discovered;
 }
 
+const LINKED_FOLDERS_KEY = 'svnex.linkedFolders';
+
+function isScmViewEnabled(): boolean {
+  return vscode.workspace.getConfiguration('svnex').get<boolean>('showInSourceControlView', false);
+}
+
 /**
- * Discovers and manages all active SVN working copies across workspace folders,
- * keeping Source Control repositories and File Decorations synchronized.
+ * Discovers and manages all active SVN working copies across workspace folders and
+ * user-linked folders, keeping sidebar views, optional SCM view, and decorations synchronized.
  */
 export class SvnRepositoryManager implements vscode.Disposable {
   private readonly repositories = new Map<string, SvnRepository>();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly onDidChangeRepositoriesEmitter = new vscode.EventEmitter<void>();
   readonly onDidChangeRepositories = this.onDidChangeRepositoriesEmitter.event;
+  private readonly onDidChangeActiveRepositoryEmitter = new vscode.EventEmitter<
+    SvnRepository | undefined
+  >();
+  readonly onDidChangeActiveRepository = this.onDidChangeActiveRepositoryEmitter.event;
+
+  private activeRepoKey: string | undefined;
 
   constructor(
     private readonly runner: SvnRunner,
@@ -80,10 +92,54 @@ export class SvnRepositoryManager implements vscode.Disposable {
   ) {
     this.disposables.push(
       this.onDidChangeRepositoriesEmitter,
+      this.onDidChangeActiveRepositoryEmitter,
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         void this.scanWorkspaceFolders();
       }),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('svnex.showInSourceControlView')) {
+          const enabled = isScmViewEnabled();
+          for (const repo of this.repositories.values()) {
+            repo.setScmIntegrationEnabled(enabled);
+          }
+        }
+      }),
     );
+  }
+
+  getActiveRepository(): SvnRepository | undefined {
+    if (this.activeRepoKey && this.repositories.has(this.activeRepoKey)) {
+      return this.repositories.get(this.activeRepoKey);
+    }
+    return this.getRepositories()[0];
+  }
+
+  setActiveRepository(wcRoot: string): void {
+    const key = normalizePathKey(wcRoot);
+    if (this.repositories.has(key) && this.activeRepoKey !== key) {
+      this.activeRepoKey = key;
+      this.onDidChangeActiveRepositoryEmitter.fire(this.repositories.get(key));
+    }
+  }
+
+  async addLinkedFolder(folderPath: string): Promise<SvnRepository | undefined> {
+    const wcRoot = await findWorkingCopyRoot(folderPath);
+    if (!wcRoot) {
+      return undefined;
+    }
+
+    const linked = this.workspaceState.get<string[]>(LINKED_FOLDERS_KEY, []);
+    const key = normalizePathKey(wcRoot);
+    if (!linked.some((item) => normalizePathKey(item) === key)) {
+      await this.workspaceState.update(LINKED_FOLDERS_KEY, [...linked, wcRoot]);
+    }
+
+    await this.scanWorkspaceFolders();
+    const repo = this.repositories.get(key);
+    if (repo) {
+      this.setActiveRepository(repo.wcRoot);
+    }
+    return repo;
   }
 
   getRepositories(): SvnRepository[] {
@@ -117,6 +173,17 @@ export class SvnRepositoryManager implements vscode.Disposable {
           repo.unversionedGroup === arg ||
           repo.missingGroup === arg
         ) {
+          return repo;
+        }
+      }
+
+      if ('repo' in arg && arg.repo instanceof SvnRepository) {
+        return arg.repo;
+      }
+
+      if ('wcRoot' in arg && typeof arg.wcRoot === 'string') {
+        const repo = this.getRepositoryForPath(arg.wcRoot);
+        if (repo) {
           return repo;
         }
       }
@@ -203,6 +270,14 @@ export class SvnRepositoryManager implements vscode.Disposable {
       }
     }
 
+    const linkedFolders = this.workspaceState.get<string[]>(LINKED_FOLDERS_KEY, []);
+    for (const linked of linkedFolders) {
+      const wcRoot = await findWorkingCopyRoot(linked);
+      if (wcRoot) {
+        discoveredRoots.set(normalizePathKey(wcRoot), wcRoot);
+      }
+    }
+
     let changed = false;
 
     for (const [key, repo] of this.repositories.entries()) {
@@ -214,6 +289,7 @@ export class SvnRepositoryManager implements vscode.Disposable {
     }
 
     const multiRepo = discoveredRoots.size > 1;
+    const scmEnabled = isScmViewEnabled();
     const newRepos: SvnRepository[] = [];
 
     for (const [key, wcRoot] of discoveredRoots.entries()) {
@@ -227,8 +303,12 @@ export class SvnRepositoryManager implements vscode.Disposable {
         this.runner,
         this.contentProvider,
         this.workspaceState,
+        scmEnabled,
       );
-      repo.onDidRefresh(() => this.syncGlobalDecorations());
+      repo.onDidRefresh(() => {
+        this.syncGlobalDecorations();
+        this.onDidChangeRepositoriesEmitter.fire();
+      });
       this.repositories.set(key, repo);
       newRepos.push(repo);
       changed = true;
@@ -237,6 +317,9 @@ export class SvnRepositoryManager implements vscode.Disposable {
     await Promise.all(newRepos.map((repo) => repo.refresh()));
 
     if (changed) {
+      if (!this.activeRepoKey || !this.repositories.has(this.activeRepoKey)) {
+        this.activeRepoKey = this.repositories.keys().next().value;
+      }
       await vscode.commands.executeCommand(
         'setContext',
         'svnex.hasRepositories',
@@ -244,6 +327,7 @@ export class SvnRepositoryManager implements vscode.Disposable {
       );
       this.syncGlobalDecorations();
       this.onDidChangeRepositoriesEmitter.fire();
+      this.onDidChangeActiveRepositoryEmitter.fire(this.getActiveRepository());
     }
   }
 

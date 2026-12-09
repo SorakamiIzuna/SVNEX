@@ -44,6 +44,19 @@ function extractResourceUris(firstArg: unknown, restArgs: unknown[]): vscode.Uri
         for (const state of value.resourceStates) {
           inspect(state);
         }
+        return;
+      }
+      if ('entries' in value && Array.isArray(value.entries)) {
+        for (const entry of value.entries) {
+          if (
+            entry &&
+            typeof entry === 'object' &&
+            'fsPath' in entry &&
+            typeof entry.fsPath === 'string'
+          ) {
+            pushUri(vscode.Uri.file(entry.fsPath));
+          }
+        }
       }
     }
   };
@@ -159,6 +172,34 @@ export function registerScmCommands(
   const register = (id: string, handler: (...args: unknown[]) => unknown) => {
     context.subscriptions.push(vscode.commands.registerCommand(id, handler));
   };
+
+  register('svnex.focusSidebar', async () => {
+    await vscode.commands.executeCommand('workbench.view.extension.svnex');
+  });
+
+  register('svnex.linkSvnFolder', async () => {
+    const selected = await vscode.window.showOpenDialog({
+      canSelectFiles: false,
+      canSelectFolders: true,
+      canSelectMany: false,
+      openLabel: 'Select SVN Working Copy Folder',
+    });
+    const folder = selected?.[0];
+    if (!folder) {
+      return;
+    }
+
+    const repo = await manager.addLinkedFolder(folder.fsPath);
+    if (!repo) {
+      await vscode.window.showWarningMessage(
+        `"${folder.fsPath}" is not inside an SVN working copy (no .svn directory found).`,
+      );
+      return;
+    }
+
+    await vscode.commands.executeCommand('workbench.view.extension.svnex');
+    void vscode.window.showInformationMessage(`SVNEX: Linked "${path.basename(repo.wcRoot)}"`);
+  });
 
   register('svnex.openChanges', async (uriArg?: unknown, repoArg?: unknown) => {
     if (!(uriArg instanceof vscode.Uri)) {
@@ -382,7 +423,7 @@ export function registerScmCommands(
       targets = resolution.paths;
     }
 
-    let message = repo.sourceControl.inputBox.value.trim();
+    let message = repo.getCommitMessage().trim();
     if (!message) {
       const prompted = await vscode.window.showInputBox({
         title: 'SVN Commit',
@@ -394,7 +435,7 @@ export function registerScmCommands(
         return;
       }
       message = prompted.trim();
-      repo.sourceControl.inputBox.value = message;
+      repo.setCommitMessage(message);
     }
 
     try {
@@ -483,7 +524,7 @@ export function registerScmCommands(
         ? manager.getRepositoryForPath(uris[0]!.fsPath)
         : await manager.pickRepository(firstArg);
 
-    if (!repo && uris.length === 0) {
+    if (!repo && uris.length === 0 && command !== 'repobrowser') {
       await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
       return;
     }
@@ -500,8 +541,7 @@ export function registerScmCommands(
       targets = [];
     }
 
-    const commitMessage =
-      command === 'commit' && repo ? repo.sourceControl.inputBox.value : undefined;
+    const commitMessage = command === 'commit' && repo ? repo.getCommitMessage() : undefined;
 
     try {
       await tortoiseLauncher.launch({

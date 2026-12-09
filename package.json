@@ -1,7 +1,7 @@
 {
   "name": "svnex",
   "displayName": "SVNEX - SVN Source Control",
-  "description": "Modern Apache Subversion (SVN) Source Control integration for VS Code and Antigravity IDE with Gemini AI commit generation and TortoiseSVN quick actions.",
+  "description": "Modern Apache Subversion (SVN) Source Control sidebar & integration for VS Code and Antigravity IDE with Gemini AI commit generation and TortoiseSVN quick actions.",
   "version": "0.0.1",
   "publisher": "svnex",
   "license": "MIT",
@@ -26,7 +26,55 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "svnex",
+          "title": "SVN (SVNEX)",
+          "icon": "media/svnex-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "svnex": [
+        {
+          "type": "webview",
+          "id": "svnex.commitView",
+          "name": "Commit",
+          "when": "svnex.hasRepositories"
+        },
+        {
+          "id": "svnex.changesView",
+          "name": "Changes"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "svnex.changesView",
+        "contents": "No SVN working copy detected in this workspace.\n\n[Select SVN Folder](command:svnex.linkSvnFolder)\n\n[Refresh Working Copies](command:svnex.refresh)\n\n[Check SVN Environment](command:svnex.checkEnvironment)\n\n[Open TortoiseSVN Repo-Browser](command:svnex.tortoiseRepoBrowser)",
+        "when": "!svnex.hasRepositories"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "svnex.focusSidebar",
+        "key": "ctrl+shift+alt+g",
+        "mac": "cmd+shift+alt+g"
+      }
+    ],
     "commands": [
+      {
+        "command": "svnex.focusSidebar",
+        "title": "Open SVN Sidebar",
+        "category": "SVN"
+      },
+      {
+        "command": "svnex.linkSvnFolder",
+        "title": "Select SVN Working Copy Folder...",
+        "category": "SVN",
+        "icon": "$(folder-opened)"
+      },
       {
         "command": "svnex.commit",
         "title": "Commit",
@@ -171,6 +219,175 @@
       }
     ],
     "menus": {
+      "view/title": [
+        {
+          "command": "svnex.refresh",
+          "when": "view == svnex.changesView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "svnex.update",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "navigation@2"
+        },
+        {
+          "command": "svnex.tortoiseQuickMenu",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "navigation@3"
+        },
+        {
+          "command": "svnex.linkSvnFolder",
+          "when": "view == svnex.changesView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "svnex.stageAll",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "1_staging@1"
+        },
+        {
+          "command": "svnex.unstageAll",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "1_staging@2"
+        },
+        {
+          "command": "svnex.revertAll",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "2_changes@1"
+        },
+        {
+          "command": "svnex.cleanup",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "3_maintenance@1"
+        },
+        {
+          "command": "svnex.tortoiseCommit",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "4_tortoise@1"
+        },
+        {
+          "command": "svnex.tortoiseUpdate",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "4_tortoise@2"
+        },
+        {
+          "command": "svnex.tortoiseLog",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "4_tortoise@3"
+        },
+        {
+          "command": "svnex.tortoiseRepoBrowser",
+          "when": "view == svnex.changesView",
+          "group": "4_tortoise@4"
+        },
+        {
+          "command": "svnex.tortoiseMerge",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "4_tortoise@5"
+        },
+        {
+          "command": "svnex.tortoiseResolve",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "4_tortoise@6"
+        },
+        {
+          "command": "svnex.showOutput",
+          "when": "view == svnex.changesView",
+          "group": "9_diagnostics@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "svnex.stageAll",
+          "when": "view == svnex.changesView && (viewItem == svnGroup:changes || viewItem == svnGroup:unversioned)",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.revertAll",
+          "when": "view == svnex.changesView && viewItem == svnGroup:changes",
+          "group": "inline@2"
+        },
+        {
+          "command": "svnex.unstageAll",
+          "when": "view == svnex.changesView && viewItem == svnGroup:staged",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.revert",
+          "when": "view == svnex.changesView && viewItem == svnState:changes",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.stage",
+          "when": "view == svnex.changesView && (viewItem == svnState:changes || viewItem == svnState:unversioned)",
+          "group": "inline@2"
+        },
+        {
+          "command": "svnex.unstage",
+          "when": "view == svnex.changesView && viewItem == svnState:staged",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.revert",
+          "when": "view == svnex.changesView && viewItem == svnState:missing",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.delete",
+          "when": "view == svnex.changesView && viewItem == svnState:missing",
+          "group": "inline@2"
+        },
+        {
+          "command": "svnex.tortoiseResolve",
+          "when": "view == svnex.changesView && viewItem == svnState:conflicted",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.openFile",
+          "when": "view == svnex.changesView && viewItem =~ /^svnState:/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "svnex.openChanges",
+          "when": "view == svnex.changesView && viewItem =~ /^svnState:(changes|staged|missing|conflicted)$/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "svnex.stage",
+          "when": "view == svnex.changesView && (viewItem == svnState:changes || viewItem == svnState:unversioned)",
+          "group": "2_modify@1"
+        },
+        {
+          "command": "svnex.unstage",
+          "when": "view == svnex.changesView && viewItem == svnState:staged",
+          "group": "2_modify@1"
+        },
+        {
+          "command": "svnex.revert",
+          "when": "view == svnex.changesView && viewItem =~ /^svnState:(changes|staged|missing|conflicted)$/",
+          "group": "2_modify@2"
+        },
+        {
+          "command": "svnex.delete",
+          "when": "view == svnex.changesView && viewItem =~ /^svnState:(changes|staged|missing)$/",
+          "group": "2_modify@3"
+        },
+        {
+          "command": "svnex.tortoiseCommit",
+          "when": "view == svnex.changesView && viewItem =~ /^(svnState:|svnRepo)/",
+          "group": "4_tortoise@1"
+        },
+        {
+          "command": "svnex.tortoiseDiff",
+          "when": "view == svnex.changesView && viewItem =~ /^svnState:(changes|staged|conflicted)$/",
+          "group": "4_tortoise@2"
+        },
+        {
+          "command": "svnex.tortoiseLog",
+          "when": "view == svnex.changesView && viewItem =~ /^(svnState:(changes|staged|missing|conflicted)|svnRepo)/",
+          "group": "4_tortoise@3"
+        }
+      ],
       "scm/title": [
         {
           "command": "svnex.commit",
@@ -383,6 +600,11 @@
     "configuration": {
       "title": "SVNEX",
       "properties": {
+        "svnex.showInSourceControlView": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also register SVN working copies inside the built-in Source Control (Ctrl+Shift+G) panel alongside Git (enables gutter QuickDiff bars)."
+        },
         "svnex.svnPath": {
           "type": "string",
           "default": "",
