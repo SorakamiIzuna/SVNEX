@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import type { SvnInfoResult, SvnItemStatus, SvnStatusEntry } from '../svn/types';
+import type { SvnInfoResult, SvnItemStatus, SvnStatusEntry, SvnStatusResult } from '../svn/types';
 import { SvnIgnoreMatcher } from './svnIgnore';
 
 export interface NormalizedSvnEntry extends SvnStatusEntry {
@@ -72,6 +72,142 @@ export function extractBranchLabel(
   }
 
   return path.posix.basename(url) || 'SVN';
+}
+
+export interface IncomingStatusSummary {
+  incomingEntries: SvnStatusEntry[];
+  incomingCount: number;
+  remoteHeadRevision?: number;
+}
+
+/**
+ * Extracts remote incoming modifications (`repos-status`) and server HEAD revision
+ * (`against/@revision`) from parsed `svn status -u --xml` results.
+ */
+export function extractIncomingEntries(statusResults: SvnStatusResult[]): IncomingStatusSummary {
+  const seenPaths = new Set<string>();
+  const incomingEntries: SvnStatusEntry[] = [];
+  let remoteHeadRevision: number | undefined;
+
+  for (const result of statusResults) {
+    if (
+      result.againstRevision !== undefined &&
+      (remoteHeadRevision === undefined || result.againstRevision > remoteHeadRevision)
+    ) {
+      remoteHeadRevision = result.againstRevision;
+    }
+
+    for (const entry of result.entries) {
+      const repos = entry.reposStatus;
+      if (!repos) {
+        continue;
+      }
+      if (repos.itemStatus === 'none' && repos.propsStatus === 'none') {
+        continue;
+      }
+      if (!seenPaths.has(entry.path)) {
+        seenPaths.add(entry.path);
+        incomingEntries.push(entry);
+      }
+    }
+  }
+
+  return {
+    incomingEntries,
+    incomingCount: incomingEntries.length,
+    remoteHeadRevision,
+  };
+}
+
+/**
+ * Merges new filename patterns into an existing `svn:ignore` property value without
+ * duplicating or overwriting existing lines.
+ */
+export function mergeSvnPropertyIgnoreValue(
+  existingValue: string | undefined,
+  patterns: string[],
+): { nextValue: string; added: string[] } {
+  const existingLines = (existingValue ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const existingSet = new Set(existingLines);
+  const added: string[] = [];
+
+  for (const raw of patterns) {
+    const pattern = raw.trim();
+    if (!pattern || existingSet.has(pattern)) {
+      continue;
+    }
+    existingSet.add(pattern);
+    existingLines.push(pattern);
+    added.push(pattern);
+  }
+
+  const nextValue = existingLines.length > 0 ? `${existingLines.join('\n')}\n` : '';
+  return { nextValue, added };
+}
+
+/**
+ * Builds an encoded target URL under `<repositoryRoot>/branches/<name>` or `.../tags/<name>`.
+ */
+export function buildBranchOrTagUrl(
+  repositoryRoot: string,
+  kind: 'branch' | 'tag',
+  rawName: string,
+): string {
+  const root = repositoryRoot.replace(/\/+$/, '');
+  const container = kind === 'branch' ? 'branches' : 'tags';
+  const segments = rawName
+    .trim()
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s !== '.' && s !== '..')
+    .map((s) => encodeURIComponent(s));
+
+  if (segments.length === 0) {
+    throw new Error(`Invalid ${kind} name.`);
+  }
+  return `${root}/${container}/${segments.join('/')}`;
+}
+
+/**
+ * Parses a user-entered revision selection for `svn merge` into CLI flags (`-c` / `-r`).
+ * Blank input returns `[]` to perform a sync/complete merge of all eligible revisions.
+ */
+export function parseRevisionRangeInput(input: string): string[] {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return [];
+  }
+
+  const normalized = trimmed.replace(/\br(\d+)/gi, '$1').replace(/\s+/g, '');
+  if (/^-?\d+(?:,-?\d+)*$/.test(normalized)) {
+    return ['-c', normalized];
+  }
+  if (/^\d+-\d+$/.test(normalized)) {
+    return ['-c', normalized];
+  }
+  if (/^\d+:\d+$/.test(normalized)) {
+    return ['-r', normalized];
+  }
+
+  throw new Error(
+    'Invalid revision format. Use e.g. 120, 120,125, 115-120, 114:120, or leave blank for all.',
+  );
+}
+
+/**
+ * Detects whether a history search string explicitly asks for a revision number (`r123`, `#123`, `123`).
+ */
+export function parseSearchRevisionQuery(query: string): number | null {
+  const match = query.trim().match(/^(?:r|#)?(\d+)$/i);
+  if (!match?.[1]) {
+    return null;
+  }
+  const rev = Number.parseInt(match[1], 10);
+  return Number.isFinite(rev) && rev > 0 ? rev : null;
 }
 
 /**

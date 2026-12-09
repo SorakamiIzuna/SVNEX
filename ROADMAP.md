@@ -130,15 +130,15 @@ src/
 ---
 
 ### Phase 3 — Full Source Control Parity (History, Conflicts, Branch/Merge)
-- [ ] **Status Bar:**
+- [x] **Status Bar:**
   - Hiển thị nhánh/vị trí tương đối (`trunk`, `branches/<name>`, `tags/<name>`) từ `svn info`.
   - Nút Sync/Update kèm tùy chọn kiểm tra incoming revisions từ server định kỳ (`svn status -u`).
-- [ ] **Xử lý Conflict trực quan:**
+- [x] **Xử lý Conflict trực quan:**
   - Hỗ trợ `Accept Mine`, `Accept Theirs`, mở 3-way Merge Editor của VS Code (hoặc mở TortoiseMerge qua nút mở nhanh).
-- [ ] **Lịch sử & Timeline:**
+- [x] **Lịch sử & Timeline:**
   - `TimelineProvider`: xem lịch sử revision của file đang mở ngay trong Explorer -> Timeline.
-  - `SVN History` TreeView trong panel Source Control: xem `svn log --xml -v`, tìm kiếm theo từ khóa/author/revision, xem danh sách file bị sửa trong từng revision và click để mở Diff `r(N-1)` vs `rN`.
-- [ ] **Các nghiệp vụ SVN bổ sung:**
+  - `SVN History` (`Graph` view trong panel Source Control): xem `svn log --xml -v`, tìm kiếm theo từ khóa/author/revision, xem danh sách file bị sửa trong từng revision và click để mở Diff `r(N-1)` vs `rN`.
+- [x] **Các nghiệp vụ SVN bổ sung:**
   - `Checkout`, `Switch`, `Create Branch / Tag`, `Merge` (có lựa chọn chuyển sang TortoiseSVN Merge cho case phức tạp).
   - `Add to svn:ignore` (chuột phải từ file Unversioned).
   - `Blame / Annotate` nhẹ (hiển thị revision/author của dòng hiện tại trên Status Bar hoặc hover/inline).

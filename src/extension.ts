@@ -8,8 +8,10 @@ import { parseSingleSvnInfoXml } from './svn/svnParser';
 import { SvnRunner } from './svn/svnRunner';
 import { TortoiseLauncher } from './svn/tortoiseLauncher';
 import { GraphWebviewProvider } from './views/graphWebviewProvider';
+import { SvnBlameController } from './views/blameController';
 import { StatusBarController } from './views/statusBarController';
 import { SvnSidebarProvider } from './views/svnSidebarProvider';
+import { registerSvnTimelineProvider } from './views/timelineProvider';
 
 interface ExtensionConfiguration {
   svnPath: string;
@@ -89,6 +91,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const sidebarProvider = new SvnSidebarProvider(repositoryManager, context.workspaceState);
   const graphViewProvider = new GraphWebviewProvider(repositoryManager);
   const statusBarController = new StatusBarController(repositoryManager);
+  const blameController = new SvnBlameController(repositoryManager);
+  const timelineDisposable = registerSvnTimelineProvider(repositoryManager);
 
   registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
 
@@ -103,6 +107,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   const refreshGraphCmd = vscode.commands.registerCommand('svnex.refreshGraph', () =>
     graphViewProvider.refresh(),
+  );
+  const searchHistoryCmd = vscode.commands.registerCommand('svnex.searchHistory', () =>
+    graphViewProvider.focusSearch(),
+  );
+  const toggleBlameCmd = vscode.commands.registerCommand('svnex.toggleBlame', () =>
+    blameController.toggle(),
+  );
+  const showBlameCommitCmd = vscode.commands.registerCommand('svnex.showBlameCommit', () =>
+    blameController.showCurrentLineCommit(),
+  );
+  const annotateFileCmd = vscode.commands.registerCommand('svnex.annotateFile', () =>
+    blameController.showCurrentLineCommit(),
   );
 
   const checkEnvironmentCmd = vscode.commands.registerCommand(
@@ -178,10 +194,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     sidebarProvider,
     graphViewProvider,
     statusBarController,
+    blameController,
+    timelineDisposable,
     setListCmd,
     setTreeCmd,
     toggleViewCmd,
     refreshGraphCmd,
+    searchHistoryCmd,
+    toggleBlameCmd,
+    showBlameCommitCmd,
+    annotateFileCmd,
     vscode.window.registerWebviewViewProvider(SvnSidebarProvider.viewType, sidebarProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),

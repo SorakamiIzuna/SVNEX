@@ -26,7 +26,8 @@
     "commit message"
   ],
   "activationEvents": [
-    "workspaceContains:**/.svn"
+    "workspaceContains:**/.svn",
+    "onView:timeline"
   ],
   "main": "./build/extension.js",
   "contributes": {
@@ -252,6 +253,96 @@
         "title": "Show Output Log",
         "category": "SVNEX",
         "icon": "$(output)"
+      },
+      {
+        "command": "svnex.sync",
+        "title": "Sync / Update",
+        "category": "SVN",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "svnex.checkIncoming",
+        "title": "Check Incoming Changes",
+        "category": "SVN",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "svnex.branchQuickActions",
+        "title": "Branch / Tag / Merge Actions...",
+        "category": "SVN",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "svnex.checkout",
+        "title": "Checkout...",
+        "category": "SVN",
+        "icon": "$(repo-clone)"
+      },
+      {
+        "command": "svnex.switch",
+        "title": "Switch Branch / Tag...",
+        "category": "SVN",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "svnex.createBranchOrTag",
+        "title": "Create Branch / Tag...",
+        "category": "SVN",
+        "icon": "$(plus)"
+      },
+      {
+        "command": "svnex.merge",
+        "title": "Merge...",
+        "category": "SVN",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "svnex.openMergeEditor",
+        "title": "Open 3-Way Merge Editor",
+        "category": "SVN",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "svnex.resolveAcceptMine",
+        "title": "Accept Mine (Keep Local)",
+        "category": "SVN",
+        "icon": "$(check)"
+      },
+      {
+        "command": "svnex.resolveAcceptTheirs",
+        "title": "Accept Theirs (Take Incoming)",
+        "category": "SVN",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "svnex.resolveAcceptWorking",
+        "title": "Mark as Resolved",
+        "category": "SVN",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "svnex.addToSvnPropertyIgnore",
+        "title": "Add to svn:ignore (SVN Property)",
+        "category": "SVN",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "svnex.searchHistory",
+        "title": "Search Commit History",
+        "category": "SVN",
+        "icon": "$(search)"
+      },
+      {
+        "command": "svnex.toggleBlame",
+        "title": "Toggle Line Blame",
+        "category": "SVN",
+        "icon": "$(person)"
+      },
+      {
+        "command": "svnex.annotateFile",
+        "title": "Annotate / Show Line Commit",
+        "category": "SVN",
+        "icon": "$(person)"
       }
     ],
     "submenus": [
@@ -343,9 +434,39 @@
           "group": "4_tortoise@5"
         },
         {
+          "command": "svnex.checkIncoming",
+          "when": "view == svnex.mainView && svnex.hasRepositories",
+          "group": "3_branch@1"
+        },
+        {
+          "command": "svnex.switch",
+          "when": "view == svnex.mainView && svnex.hasRepositories",
+          "group": "3_branch@2"
+        },
+        {
+          "command": "svnex.createBranchOrTag",
+          "when": "view == svnex.mainView && svnex.hasRepositories",
+          "group": "3_branch@3"
+        },
+        {
+          "command": "svnex.merge",
+          "when": "view == svnex.mainView && svnex.hasRepositories",
+          "group": "3_branch@4"
+        },
+        {
           "command": "svnex.linkSvnFolder",
           "when": "view == svnex.mainView && svnex.hasRepositories",
           "group": "5_workspace@1"
+        },
+        {
+          "command": "svnex.checkout",
+          "when": "view == svnex.mainView && svnex.hasRepositories",
+          "group": "5_workspace@2"
+        },
+        {
+          "command": "svnex.toggleBlame",
+          "when": "view == svnex.mainView && svnex.hasRepositories",
+          "group": "6_blame@1"
         },
         {
           "command": "svnex.showOutput",
@@ -363,19 +484,29 @@
           "group": "navigation@2"
         },
         {
-          "command": "svnex.tortoiseRepoBrowser",
+          "command": "svnex.checkout",
           "when": "view == svnex.mainView && !svnex.hasRepositories",
           "group": "navigation@3"
         },
         {
-          "command": "svnex.refreshGraph",
+          "command": "svnex.tortoiseRepoBrowser",
+          "when": "view == svnex.mainView && !svnex.hasRepositories",
+          "group": "navigation@4"
+        },
+        {
+          "command": "svnex.searchHistory",
           "when": "view == svnex.graphView",
           "group": "navigation@1"
         },
         {
-          "command": "svnex.tortoiseLog",
+          "command": "svnex.refreshGraph",
           "when": "view == svnex.graphView",
           "group": "navigation@2"
+        },
+        {
+          "command": "svnex.tortoiseLog",
+          "when": "view == svnex.graphView",
+          "group": "navigation@3"
         }
       ],
       "webview/context": [
@@ -388,6 +519,11 @@
           "command": "svnex.openChanges",
           "when": "(webviewId == 'svnex.mainView' || webview == 'svnex.mainView') && webviewSection == file && groupKind != unversioned",
           "group": "1_open@2"
+        },
+        {
+          "command": "svnex.openMergeEditor",
+          "when": "(webviewId == 'svnex.mainView' || webview == 'svnex.mainView') && webviewSection == file && groupKind == conflicts",
+          "group": "1_open@3"
         },
         {
           "command": "svnex.stage",
@@ -413,6 +549,26 @@
           "command": "svnex.addToSvnIgnore",
           "when": "(webviewId == 'svnex.mainView' || webview == 'svnex.mainView') && (webviewSection == file || webviewSection == folder) && (groupKind == unversioned || groupKind == changes || groupKind == conflicts || groupKind == missing)",
           "group": "2_modify@4"
+        },
+        {
+          "command": "svnex.addToSvnPropertyIgnore",
+          "when": "(webviewId == 'svnex.mainView' || webview == 'svnex.mainView') && (webviewSection == file || webviewSection == folder) && groupKind == unversioned",
+          "group": "2_modify@5"
+        },
+        {
+          "command": "svnex.resolveAcceptMine",
+          "when": "(webviewId == 'svnex.mainView' || webview == 'svnex.mainView') && (webviewSection == file || webviewSection == folder) && groupKind == conflicts",
+          "group": "3_resolve@1"
+        },
+        {
+          "command": "svnex.resolveAcceptTheirs",
+          "when": "(webviewId == 'svnex.mainView' || webview == 'svnex.mainView') && (webviewSection == file || webviewSection == folder) && groupKind == conflicts",
+          "group": "3_resolve@2"
+        },
+        {
+          "command": "svnex.resolveAcceptWorking",
+          "when": "(webviewId == 'svnex.mainView' || webview == 'svnex.mainView') && (webviewSection == file || webviewSection == folder) && groupKind == conflicts",
+          "group": "3_resolve@3"
         },
         {
           "command": "svnex.tortoiseCommit",
@@ -485,6 +641,26 @@
           "command": "svnex.cleanup",
           "when": "scmProvider == svnex",
           "group": "3_maintenance@1"
+        },
+        {
+          "command": "svnex.checkIncoming",
+          "when": "scmProvider == svnex",
+          "group": "3_branch@1"
+        },
+        {
+          "command": "svnex.switch",
+          "when": "scmProvider == svnex",
+          "group": "3_branch@2"
+        },
+        {
+          "command": "svnex.createBranchOrTag",
+          "when": "scmProvider == svnex",
+          "group": "3_branch@3"
+        },
+        {
+          "command": "svnex.merge",
+          "when": "scmProvider == svnex",
+          "group": "3_branch@4"
         },
         {
           "command": "svnex.tortoiseCommit",
@@ -566,9 +742,14 @@
           "group": "inline@2"
         },
         {
-          "command": "svnex.tortoiseResolve",
+          "command": "svnex.openMergeEditor",
           "when": "scmProvider == svnex && scmResourceGroup == conflicts",
           "group": "inline@1"
+        },
+        {
+          "command": "svnex.tortoiseResolve",
+          "when": "scmProvider == svnex && scmResourceGroup == conflicts",
+          "group": "inline@2"
         },
         {
           "command": "svnex.openFile",
@@ -604,6 +785,31 @@
           "command": "svnex.addToSvnIgnore",
           "when": "scmProvider == svnex && (scmResourceGroup == unversioned || scmResourceGroup == changes || scmResourceGroup == conflicts || scmResourceGroup == missing)",
           "group": "2_modify@4"
+        },
+        {
+          "command": "svnex.addToSvnPropertyIgnore",
+          "when": "scmProvider == svnex && scmResourceGroup == unversioned",
+          "group": "2_modify@5"
+        },
+        {
+          "command": "svnex.openMergeEditor",
+          "when": "scmProvider == svnex && scmResourceGroup == conflicts",
+          "group": "3_resolve@1"
+        },
+        {
+          "command": "svnex.resolveAcceptMine",
+          "when": "scmProvider == svnex && scmResourceGroup == conflicts",
+          "group": "3_resolve@2"
+        },
+        {
+          "command": "svnex.resolveAcceptTheirs",
+          "when": "scmProvider == svnex && scmResourceGroup == conflicts",
+          "group": "3_resolve@3"
+        },
+        {
+          "command": "svnex.resolveAcceptWorking",
+          "when": "scmProvider == svnex && scmResourceGroup == conflicts",
+          "group": "3_resolve@4"
         },
         {
           "command": "svnex.tortoiseCommit",
@@ -660,6 +866,10 @@
         {
           "command": "svnex.addToSvnIgnore",
           "group": "3_ignore@1"
+        },
+        {
+          "command": "svnex.addToSvnPropertyIgnore",
+          "group": "3_ignore@2"
         }
       ]
     },
@@ -717,6 +927,27 @@
             "Require changes to be staged before committing."
           ],
           "description": "Controls commit behavior when no changes are staged."
+        },
+        "svnex.remoteCheckIntervalSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "description": "Interval in seconds between automatic background 'svn status -u' incoming revision checks. Set to 0 to disable periodic polling."
+        },
+        "svnex.blame.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable lightweight SVN Blame / Annotate for the active line in tracked files."
+        },
+        "svnex.blame.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the current line's SVN author and revision in the Status Bar."
+        },
+        "svnex.blame.inline": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show subtle inline SVN Blame annotation at the end of the active line."
         }
       }
     }

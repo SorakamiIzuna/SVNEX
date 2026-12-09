@@ -149,6 +149,19 @@ export class SvnRepositoryManager implements vscode.Disposable {
     return Array.from(this.repositories.values());
   }
 
+  async checkoutRepository(
+    url: string,
+    targetDir: string,
+    token?: vscode.CancellationToken,
+  ): Promise<void> {
+    await this.runner.run(['checkout', url, targetDir], {
+      cwd: path.dirname(targetDir),
+      mode: 'write',
+      timeoutMs: 300_000,
+      token,
+    });
+  }
+
   getRepositoryForPath(fsPath: string): SvnRepository | undefined {
     let bestMatch: SvnRepository | undefined;
     for (const repo of this.repositories.values()) {
@@ -315,6 +328,9 @@ export class SvnRepositoryManager implements vscode.Disposable {
         this.onDidChangeRepositoriesEmitter.fire();
       });
       repo.onDidStageChange(() => {
+        this.onDidChangeRepositoriesEmitter.fire();
+      });
+      repo.onDidRemoteStatusChange(() => {
         this.onDidChangeRepositoriesEmitter.fire();
       });
       this.repositories.set(key, repo);

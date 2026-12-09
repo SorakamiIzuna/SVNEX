@@ -2,7 +2,11 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { SvnRepositoryManager } from '../scm/repositoryManager';
-import type { SmartCommitMode } from '../scm/repositoryModel';
+import {
+  type SmartCommitMode,
+  buildBranchOrTagUrl,
+  parseRevisionRangeInput,
+} from '../scm/repositoryModel';
 import {
   SVN_IGNORE_FILENAME,
   appendToSvnIgnoreFile,
@@ -10,7 +14,7 @@ import {
 } from '../scm/svnIgnore';
 import { SvnRepository } from '../scm/svnRepository';
 import type { TortoiseCommand, TortoiseLauncher } from '../svn/tortoiseLauncher';
-import { SvnCommandError } from '../svn/types';
+import { SvnCommandError, type SvnResolveAccept } from '../svn/types';
 
 function extractResourceUris(firstArg: unknown, restArgs: unknown[]): vscode.Uri[] {
   const uris: vscode.Uri[] = [];
@@ -176,6 +180,117 @@ function getSmartCommitMode(): SmartCommitMode {
   return vscode.workspace
     .getConfiguration('svnex')
     .get<SmartCommitMode>('enableSmartCommit', 'prompt');
+}
+
+function encodeRepoUrlSubpath(repoRoot: string, subpath: string): string {
+  const root = repoRoot.replace(/\/+$/, '');
+  const segments = subpath
+    .split('/')
+    .filter(Boolean)
+    .map((s) => encodeURIComponent(s));
+  return `${root}/${segments.join('/')}`;
+}
+
+async function promptConflictActions(repo: SvnRepository, title: string): Promise<void> {
+  const grouped = repo.getGroupedSnapshot();
+  if (grouped.conflicts.length === 0) {
+    return;
+  }
+
+  const firstConflict = grouped.conflicts[0]!;
+  const action = await vscode.window.showWarningMessage(
+    `${title} (${grouped.conflicts.length} conflict(s))`,
+    'Open 3-Way Merge Editor',
+    'TortoiseSVN Resolve',
+  );
+  if (action === 'Open 3-Way Merge Editor') {
+    await vscode.commands.executeCommand(
+      'svnex.openMergeEditor',
+      vscode.Uri.file(firstConflict.fsPath),
+      repo,
+    );
+  } else if (action === 'TortoiseSVN Resolve') {
+    await vscode.commands.executeCommand('svnex.tortoiseResolve', repo);
+  }
+}
+
+async function pickBranchOrTagUrl(
+  repo: SvnRepository,
+  title: string,
+  placeHolder: string,
+): Promise<{ url: string; label: string } | undefined> {
+  const listing = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Window,
+      title: 'SVN: Loading repository branches & tags...',
+    },
+    () => repo.listBranchesAndTags(),
+  );
+
+  const repoRoot = listing.repoRoot;
+  type BranchPickItem = vscode.QuickPickItem & { url?: string; isCustom?: boolean };
+  const items: BranchPickItem[] = [];
+
+  if (repoRoot) {
+    if (listing.hasTrunk) {
+      const trunkUrl = encodeRepoUrlSubpath(repoRoot, 'trunk');
+      items.push({
+        label: '$(git-branch) trunk',
+        description: listing.currentUrl === trunkUrl ? '(current)' : trunkUrl,
+        url: trunkUrl,
+      });
+    }
+    for (const branch of listing.branches) {
+      const branchUrl = encodeRepoUrlSubpath(repoRoot, `branches/${branch}`);
+      items.push({
+        label: `$(git-branch) branches/${branch}`,
+        description: listing.currentUrl === branchUrl ? '(current)' : branchUrl,
+        url: branchUrl,
+      });
+    }
+    for (const tag of listing.tags) {
+      const tagUrl = encodeRepoUrlSubpath(repoRoot, `tags/${tag}`);
+      items.push({
+        label: `$(tag) tags/${tag}`,
+        description: listing.currentUrl === tagUrl ? '(current)' : tagUrl,
+        url: tagUrl,
+      });
+    }
+  }
+
+  items.push({
+    label: '$(edit) Enter custom SVN URL...',
+    description: listing.currentUrl ?? repoRoot ?? '',
+    isCustom: true,
+  });
+
+  const picked = await vscode.window.showQuickPick(items, { title, placeHolder });
+  if (!picked) {
+    return undefined;
+  }
+
+  if (picked.isCustom) {
+    const entered = await vscode.window.showInputBox({
+      title,
+      prompt: 'Enter target SVN repository URL (or ^/relative path)',
+      value: listing.currentUrl ?? repoRoot ?? '',
+      ignoreFocusOut: true,
+      validateInput: (val) => (val.trim() ? null : 'URL is required'),
+    });
+    const clean = entered?.trim();
+    if (!clean) {
+      return undefined;
+    }
+    if (clean.startsWith('^/') && repoRoot) {
+      const expanded = encodeRepoUrlSubpath(repoRoot, clean.slice(2));
+      return { url: expanded, label: clean };
+    }
+    return { url: clean, label: clean };
+  }
+
+  return picked.url
+    ? { url: picked.url, label: picked.label.replace(/^\$\([^)]+\)\s*/, '') }
+    : undefined;
 }
 
 /**
@@ -600,13 +715,7 @@ export function registerScmCommands(
 
       const grouped = repo.getGroupedSnapshot();
       if (grouped.conflicts.length > 0) {
-        const action = await vscode.window.showWarningMessage(
-          `SVN Update finished with ${grouped.conflicts.length} conflict(s).`,
-          'TortoiseSVN Resolve',
-        );
-        if (action === 'TortoiseSVN Resolve') {
-          await vscode.commands.executeCommand('svnex.tortoiseResolve', repo);
-        }
+        await promptConflictActions(repo, 'SVN Update finished with conflicts');
       } else {
         const lastLine = summary.split(/\r?\n/).filter(Boolean).pop() ?? 'Update complete.';
         void vscode.window.showInformationMessage(`SVN: ${lastLine}`);
@@ -742,6 +851,682 @@ export function registerScmCommands(
     });
     if (picked) {
       await launchTortoise(picked.cmd, firstArg, restArgs);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Phase 3 Commands: Sync/Incoming, Conflicts, History Diff, Branch/Merge, svn:ignore
+  // ---------------------------------------------------------------------------
+
+  register('svnex.checkIncoming', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    try {
+      const summary = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Window,
+          title: `SVN: Checking incoming changes for "${path.basename(repo.wcRoot)}"...`,
+          cancellable: true,
+        },
+        (_progress, token) => repo.checkRemoteStatus({ silent: false, token }),
+      );
+
+      if (summary.incomingCount > 0) {
+        const headText =
+          summary.remoteHeadRevision !== undefined
+            ? ` (server r${summary.remoteHeadRevision})`
+            : '';
+        const action = await vscode.window.showInformationMessage(
+          `SVN: ${summary.incomingCount} incoming change(s) available${headText}.`,
+          'Update Now',
+        );
+        if (action === 'Update Now') {
+          await vscode.commands.executeCommand('svnex.update', repo);
+        }
+      } else {
+        const headText =
+          summary.remoteHeadRevision !== undefined
+            ? ` (server HEAD r${summary.remoteHeadRevision})`
+            : '';
+        void vscode.window.showInformationMessage(`SVN: Working copy is up to date${headText}.`);
+      }
+    } catch (error) {
+      await handleCommandError(error, repo, output);
+    }
+  });
+
+  register('svnex.sync', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    if (repo.getIncomingCount() > 0) {
+      await vscode.commands.executeCommand('svnex.update', repo);
+      return;
+    }
+    await vscode.commands.executeCommand('svnex.checkIncoming', repo);
+  });
+
+  register('svnex.branchQuickActions', async (arg?: unknown) => {
+    const repo = manager.resolveFromContext(arg);
+    if (!repo) {
+      await vscode.commands.executeCommand('svnex.focusSidebar');
+      return;
+    }
+
+    const branch = repo.getBranchLabel();
+    const rev = repo.getRevision();
+    type QuickActionItem = vscode.QuickPickItem & { command: string; passRepo?: boolean };
+    const items: QuickActionItem[] = [
+      {
+        label: '$(git-branch) Switch Branch / Tag...',
+        description: `Current: ${branch}${rev !== undefined ? ` (r${rev})` : ''}`,
+        command: 'svnex.switch',
+        passRepo: true,
+      },
+      {
+        label: '$(plus) Create Branch / Tag...',
+        description: 'Copy current branch/working copy to branches/ or tags/',
+        command: 'svnex.createBranchOrTag',
+        passRepo: true,
+      },
+      {
+        label: '$(git-merge) Merge...',
+        description: 'Merge revisions from another branch or open TortoiseSVN Merge',
+        command: 'svnex.merge',
+        passRepo: true,
+      },
+      {
+        label: '$(cloud-download) Check Incoming Changes',
+        description: 'Run svn status -u against server',
+        command: 'svnex.checkIncoming',
+        passRepo: true,
+      },
+      {
+        label: '$(repo-clone) Checkout from SVN...',
+        description: 'Checkout an SVN repository URL into a folder',
+        command: 'svnex.checkout',
+      },
+      {
+        label: '$(layout-sidebar-left) Open SVNEX Sidebar',
+        description: repo.wcRoot,
+        command: 'svnex.focusSidebar',
+      },
+    ];
+
+    const picked = await vscode.window.showQuickPick(items, {
+      title: `SVN (${path.basename(repo.wcRoot)})`,
+      placeHolder: 'Select an SVN action...',
+    });
+    if (picked) {
+      if (picked.passRepo) {
+        await vscode.commands.executeCommand(picked.command, repo);
+      } else {
+        await vscode.commands.executeCommand(picked.command);
+      }
+    }
+  });
+
+  register('svnex.openMergeEditor', async (firstArg?: unknown, secondArg?: unknown) => {
+    const uris = extractResourceUris(firstArg, secondArg !== undefined ? [secondArg] : []);
+    const fileUri = uris[0];
+    if (!fileUri) {
+      return;
+    }
+
+    const repo =
+      secondArg instanceof SvnRepository ? secondArg : manager.getRepositoryForPath(fileUri.fsPath);
+    if (!repo) {
+      await vscode.commands.executeCommand('vscode.open', fileUri);
+      return;
+    }
+
+    const artifacts = await repo.getConflictArtifacts(fileUri.fsPath);
+    if (artifacts?.mineFile && artifacts?.theirsFile) {
+      const baseUri = artifacts.baseFile
+        ? vscode.Uri.file(artifacts.baseFile)
+        : vscode.Uri.file(artifacts.mineFile);
+
+      try {
+        await vscode.commands.executeCommand('_open.mergeEditor', {
+          base: baseUri,
+          input1: {
+            uri: vscode.Uri.file(artifacts.mineFile),
+            title: 'Mine (Working Copy)',
+            description: 'Local',
+          },
+          input2: {
+            uri: vscode.Uri.file(artifacts.theirsFile),
+            title: 'Theirs (Incoming)',
+            description:
+              artifacts.theirsRevision !== undefined ? `r${artifacts.theirsRevision}` : 'Server',
+          },
+          output: fileUri,
+        });
+        return;
+      } catch {
+        // Host does not support `_open.mergeEditor` or failed to open it; fall back below.
+      }
+    }
+
+    await vscode.commands.executeCommand('vscode.open', fileUri);
+    const choice = await vscode.window.showInformationMessage(
+      `Opened "${path.basename(fileUri.fsPath)}" in editor. Choose a conflict action when ready:`,
+      'Accept Mine',
+      'Accept Theirs',
+      'Mark Resolved',
+      'TortoiseSVN Resolve',
+    );
+    if (choice === 'Accept Mine') {
+      await vscode.commands.executeCommand('svnex.resolveAcceptMine', fileUri);
+    } else if (choice === 'Accept Theirs') {
+      await vscode.commands.executeCommand('svnex.resolveAcceptTheirs', fileUri);
+    } else if (choice === 'Mark Resolved') {
+      await vscode.commands.executeCommand('svnex.resolveAcceptWorking', fileUri);
+    } else if (choice === 'TortoiseSVN Resolve') {
+      await vscode.commands.executeCommand('svnex.tortoiseResolve', fileUri);
+    }
+  });
+
+  const runResolveCommand = async (
+    accept: SvnResolveAccept,
+    confirmActionLabel: string,
+    description: string,
+    firstArg?: unknown,
+    restArgs: unknown[] = [],
+  ) => {
+    const uris = extractResourceUris(firstArg, restArgs);
+    if (uris.length === 0) {
+      return;
+    }
+
+    if (accept === 'mine-full' || accept === 'theirs-full') {
+      const targetText =
+        uris.length === 1
+          ? `"${path.basename(uris[0]!.fsPath)}"`
+          : `${uris.length} conflicted files`;
+      const confirmed = await vscode.window.showWarningMessage(
+        `${description} for ${targetText}?`,
+        { modal: true },
+        confirmActionLabel,
+      );
+      if (confirmed !== confirmActionLabel) {
+        return;
+      }
+    }
+
+    const grouped = groupUrisByRepository(manager, uris);
+    for (const [repo, paths] of grouped.entries()) {
+      try {
+        await repo.resolveConflicts(paths, accept);
+        void vscode.window.showInformationMessage(
+          `SVN: Resolved ${paths.length} item(s) (${accept}).`,
+        );
+      } catch (error) {
+        await handleCommandError(error, repo, output);
+      }
+    }
+  };
+
+  register('svnex.resolveAcceptMine', (firstArg?: unknown, ...restArgs: unknown[]) =>
+    runResolveCommand(
+      'mine-full',
+      'Accept Mine',
+      'Accept Mine (keep local version and discard incoming changes)',
+      firstArg,
+      restArgs,
+    ),
+  );
+
+  register('svnex.resolveAcceptTheirs', (firstArg?: unknown, ...restArgs: unknown[]) =>
+    runResolveCommand(
+      'theirs-full',
+      'Accept Theirs',
+      'Accept Theirs (take incoming version and discard local changes)',
+      firstArg,
+      restArgs,
+    ),
+  );
+
+  register('svnex.resolveAcceptWorking', (firstArg?: unknown, ...restArgs: unknown[]) =>
+    runResolveCommand(
+      'working',
+      'Mark Resolved',
+      'Mark working file as resolved',
+      firstArg,
+      restArgs,
+    ),
+  );
+
+  register('svnex.addToSvnPropertyIgnore', async (firstArg?: unknown, ...restArgs: unknown[]) => {
+    const uris = extractResourceUris(firstArg, restArgs);
+    if (uris.length === 0) {
+      return;
+    }
+
+    const grouped = groupUrisByRepository(manager, uris);
+    for (const [repo, paths] of grouped.entries()) {
+      try {
+        const updated = await repo.addToSvnPropertyIgnore(paths);
+        const totalAdded = updated.reduce((sum, item) => sum + item.added.length, 0);
+        if (totalAdded > 0) {
+          void vscode.window.showInformationMessage(
+            `SVN: Added ${totalAdded} pattern(s) to svn:ignore property.`,
+          );
+        } else {
+          void vscode.window.showInformationMessage(
+            'Selected pattern(s) are already in svn:ignore property.',
+          );
+        }
+      } catch (error) {
+        await handleCommandError(error, repo, output);
+      }
+    }
+  });
+
+  register(
+    'svnex.openFileRevisionDiff',
+    async (
+      uriArg?: unknown,
+      revisionArg?: unknown,
+      repoPathArg?: unknown,
+      copyFromPathArg?: unknown,
+      copyFromRevArg?: unknown,
+    ) => {
+      if (!(uriArg instanceof vscode.Uri) || typeof revisionArg !== 'number') {
+        return;
+      }
+      const repo = manager.getRepositoryForPath(uriArg.fsPath);
+      if (!repo) {
+        return;
+      }
+      try {
+        await repo.openFileRevisionDiff(uriArg.fsPath, revisionArg, {
+          path: typeof repoPathArg === 'string' ? repoPathArg : undefined,
+          copyFromPath: typeof copyFromPathArg === 'string' ? copyFromPathArg : undefined,
+          copyFromRev: typeof copyFromRevArg === 'number' ? copyFromRevArg : undefined,
+        });
+      } catch (error) {
+        await handleCommandError(error, repo, output);
+      }
+    },
+  );
+
+  register('svnex.checkout', async () => {
+    const urlInput = await vscode.window.showInputBox({
+      title: 'SVN Checkout',
+      prompt: 'Enter the SVN repository URL to checkout',
+      placeHolder: 'https://svn.example.com/repo/trunk',
+      ignoreFocusOut: true,
+      validateInput: (val) => (val.trim() ? null : 'Repository URL is required'),
+    });
+    const repoUrl = urlInput?.trim();
+    if (!repoUrl) {
+      return;
+    }
+
+    const parentSelection = await vscode.window.showOpenDialog({
+      canSelectFiles: false,
+      canSelectFolders: true,
+      canSelectMany: false,
+      openLabel: 'Select Parent Destination Folder',
+    });
+    const parentUri = parentSelection?.[0];
+    if (!parentUri) {
+      return;
+    }
+
+    const urlSegments = repoUrl.replace(/\/+$/, '').split('/').filter(Boolean);
+    const defaultFolderName = decodeURIComponent(urlSegments[urlSegments.length - 1] ?? 'checkout');
+    const folderNameInput = await vscode.window.showInputBox({
+      title: 'SVN Checkout — Folder Name',
+      prompt: `Subfolder name inside "${parentUri.fsPath}"`,
+      value: defaultFolderName,
+      ignoreFocusOut: true,
+      validateInput: (val) => {
+        const trimmed = val.trim();
+        if (!trimmed || trimmed === '.' || trimmed === '..' || /[\\/:*?"<>|]/.test(trimmed)) {
+          return 'Enter a valid folder name';
+        }
+        return null;
+      },
+    });
+    const folderName = folderNameInput?.trim();
+    if (!folderName) {
+      return;
+    }
+
+    const targetDir = path.join(parentUri.fsPath, folderName);
+    try {
+      await fs.mkdir(parentUri.fsPath, { recursive: true });
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `SVN: Checking out into "${folderName}"...`,
+          cancellable: true,
+        },
+        (_progress, token) => manager.checkoutRepository(repoUrl, targetDir, token),
+      );
+
+      const action = await vscode.window.showInformationMessage(
+        `SVN: Checked out "${repoUrl}" to "${targetDir}".`,
+        'Open Folder',
+        'Add to Workspace',
+        'Link in SVNEX',
+      );
+      if (action === 'Open Folder') {
+        await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(targetDir));
+      } else if (action === 'Add to Workspace') {
+        vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, {
+          uri: vscode.Uri.file(targetDir),
+        });
+      } else if (action === 'Link in SVNEX') {
+        await manager.addLinkedFolder(targetDir);
+        await vscode.commands.executeCommand('workbench.view.extension.svnex');
+      }
+    } catch (error) {
+      await handleCommandError(error, undefined, output);
+    }
+  });
+
+  register('svnex.switch', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    const picked = await pickBranchOrTagUrl(
+      repo,
+      'SVN Switch Branch / Tag',
+      `Switch "${path.basename(repo.wcRoot)}" (currently ${repo.getBranchLabel()}) to...`,
+    );
+    if (!picked) {
+      return;
+    }
+
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.SourceControl,
+          title: `SVN: Switching to ${picked.label}...`,
+          cancellable: true,
+        },
+        (_progress, token) => repo.switchBranch(picked.url, token),
+      );
+
+      const grouped = repo.getGroupedSnapshot();
+      if (grouped.conflicts.length > 0) {
+        await promptConflictActions(repo, `Switched to ${picked.label} with conflicts`);
+      } else {
+        void vscode.window.showInformationMessage(`SVN: Switched to ${picked.label}.`);
+      }
+    } catch (error) {
+      await handleCommandError(error, repo, output);
+    }
+  });
+
+  register('svnex.createBranchOrTag', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    const info = repo.getRepositoryInfo();
+    const repoRoot = info?.repositoryRoot;
+    const currentUrl = info?.url;
+    if (!repoRoot || !currentUrl) {
+      await vscode.window.showWarningMessage(
+        'Cannot resolve SVN repository root URL for this working copy.',
+      );
+      return;
+    }
+
+    const kindPick = await vscode.window.showQuickPick(
+      [
+        {
+          label: '$(git-branch) Branch',
+          description: 'Create under ^/branches/<name>',
+          targetKind: 'branch' as const,
+        },
+        {
+          label: '$(tag) Tag',
+          description: 'Create under ^/tags/<name>',
+          targetKind: 'tag' as const,
+        },
+      ],
+      { title: 'SVN: Create Branch / Tag', placeHolder: 'Choose what to create' },
+    );
+    if (!kindPick) {
+      return;
+    }
+
+    const nameInput = await vscode.window.showInputBox({
+      title: `SVN: Create ${kindPick.targetKind === 'branch' ? 'Branch' : 'Tag'}`,
+      prompt: `Enter ${kindPick.targetKind} name (will be created at ${kindPick.targetKind === 'branch' ? 'branches' : 'tags'}/<name>)`,
+      placeHolder: kindPick.targetKind === 'branch' ? 'feature/my-feature' : 'v1.0.0',
+      ignoreFocusOut: true,
+      validateInput: (val) => {
+        try {
+          buildBranchOrTagUrl(repoRoot, kindPick.targetKind, val);
+          return null;
+        } catch (err) {
+          return err instanceof Error ? err.message : 'Invalid name';
+        }
+      },
+    });
+    if (!nameInput) {
+      return;
+    }
+
+    const destUrl = buildBranchOrTagUrl(repoRoot, kindPick.targetKind, nameInput);
+    const branchLabel = repo.getBranchLabel();
+    const currentRev = repo.getRevision();
+
+    const sourceOptions: Array<vscode.QuickPickItem & { source: string; revision?: number }> = [
+      {
+        label: `$(cloud) Repository HEAD (${branchLabel})`,
+        description: currentUrl,
+        source: currentUrl,
+      },
+    ];
+    if (currentRev !== undefined) {
+      sourceOptions.push({
+        label: `$(history) Working Copy Revision (${branchLabel} @ r${currentRev})`,
+        description: `${currentUrl}@${currentRev}`,
+        source: currentUrl,
+        revision: currentRev,
+      });
+    }
+    sourceOptions.push({
+      label: '$(folder) Working Copy (including local uncommitted changes)',
+      description: repo.wcRoot,
+      source: repo.wcRoot,
+    });
+
+    const sourcePick = await vscode.window.showQuickPick(sourceOptions, {
+      title: 'Select Copy Source',
+      placeHolder: 'Choose the source to branch/tag from',
+    });
+    if (!sourcePick) {
+      return;
+    }
+
+    const msgInput = await vscode.window.showInputBox({
+      title: `Commit Message for New ${kindPick.targetKind === 'branch' ? 'Branch' : 'Tag'}`,
+      value: `Create ${kindPick.targetKind} ${nameInput.trim()} from ${branchLabel}`,
+      ignoreFocusOut: true,
+      validateInput: (val) => (val.trim() ? null : 'Commit message is required'),
+    });
+    if (!msgInput?.trim()) {
+      return;
+    }
+
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.SourceControl,
+          title: `SVN: Creating ${kindPick.targetKind} "${nameInput.trim()}"...`,
+          cancellable: true,
+        },
+        (_progress, token) =>
+          repo.createBranchOrTag({
+            source: sourcePick.source,
+            destUrl,
+            message: msgInput.trim(),
+            revision: sourcePick.revision,
+            token,
+          }),
+      );
+
+      const action = await vscode.window.showInformationMessage(
+        `SVN: Created ${kindPick.targetKind} "${nameInput.trim()}".`,
+        'Switch to It',
+      );
+      if (action === 'Switch to It') {
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.SourceControl,
+            title: `SVN: Switching to ${nameInput.trim()}...`,
+            cancellable: true,
+          },
+          (_progress, token) => repo.switchBranch(destUrl, token),
+        );
+      }
+    } catch (error) {
+      await handleCommandError(error, repo, output);
+    }
+  });
+
+  register('svnex.merge', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    const modePick = await vscode.window.showQuickPick(
+      [
+        {
+          label: '$(git-merge) Merge from Branch / URL (SVN CLI)',
+          description: 'Sync all eligible revisions or cherry-pick specific revision(s)',
+          mode: 'cli' as const,
+        },
+        {
+          label: '$(link-external) Open TortoiseSVN Merge Wizard...',
+          description: 'Recommended for complex tree/2-URL merges',
+          mode: 'tortoise' as const,
+        },
+      ],
+      {
+        title: 'SVN Merge',
+        placeHolder: `Merge into "${path.basename(repo.wcRoot)}" (${repo.getBranchLabel()})`,
+      },
+    );
+    if (!modePick) {
+      return;
+    }
+    if (modePick.mode === 'tortoise') {
+      await launchTortoise('merge', repo);
+      return;
+    }
+
+    const sourcePicked = await pickBranchOrTagUrl(
+      repo,
+      'SVN Merge — Source Branch / URL',
+      'Select source branch/URL to merge from',
+    );
+    if (!sourcePicked) {
+      return;
+    }
+
+    const revInput = await vscode.window.showInputBox({
+      title: 'SVN Merge — Revision Range (Optional)',
+      prompt:
+        'Leave empty to merge all eligible revisions, or enter revision(s) e.g. 120, 120,125, 115-120, or 114:120',
+      placeHolder: '(leave empty for all eligible revisions)',
+      ignoreFocusOut: true,
+      validateInput: (val) => {
+        try {
+          parseRevisionRangeInput(val);
+          return null;
+        } catch (err) {
+          return err instanceof Error ? err.message : 'Invalid revision range';
+        }
+      },
+    });
+    if (revInput === undefined) {
+      return;
+    }
+
+    const revisionArgs = parseRevisionRangeInput(revInput);
+    const runMode = await vscode.window.showQuickPick(
+      [
+        {
+          label: '$(check) Merge Now',
+          description: `Run svn merge into ${repo.getBranchLabel()}`,
+          dryRun: false,
+        },
+        {
+          label: '$(beaker) Dry Run Preview (--dry-run)',
+          description: 'Preview merge changes in Output Log without modifying working copy',
+          dryRun: true,
+        },
+      ],
+      { title: `Merge ${sourcePicked.label}`, placeHolder: 'Select merge execution mode' },
+    );
+    if (!runMode) {
+      return;
+    }
+
+    try {
+      const stdout = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.SourceControl,
+          title: `SVN: ${runMode.dryRun ? 'Dry-run merging' : 'Merging'} from ${sourcePicked.label}...`,
+          cancellable: true,
+        },
+        (_progress, token) =>
+          repo.merge({
+            sourceUrl: sourcePicked.url,
+            revisionArgs,
+            dryRun: runMode.dryRun,
+            token,
+          }),
+      );
+
+      if (runMode.dryRun) {
+        output.appendLine(`[merge --dry-run] Source: ${sourcePicked.url}`);
+        output.appendLine(stdout || '(no changes would be merged)');
+        output.show(true);
+        void vscode.window.showInformationMessage(
+          'SVN Merge dry run finished. Preview printed to SVNEX Output.',
+        );
+        return;
+      }
+
+      const grouped = repo.getGroupedSnapshot();
+      if (grouped.conflicts.length > 0) {
+        await promptConflictActions(repo, `Merge from ${sourcePicked.label} produced conflicts`);
+      } else {
+        const action = await vscode.window.showInformationMessage(
+          `SVN: Merged changes from ${sourcePicked.label}. Review and commit when ready.`,
+          'Show Output',
+        );
+        if (action === 'Show Output') {
+          output.appendLine(stdout || '(merge completed with no output)');
+          output.show(true);
+        }
+      }
+    } catch (error) {
+      await handleCommandError(error, repo, output);
     }
   });
 }

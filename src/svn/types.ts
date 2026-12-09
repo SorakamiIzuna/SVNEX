@@ -178,3 +178,32 @@ export interface SvnLogEntry {
   message: string;
   paths: SvnLogPathChange[];
 }
+
+export type SvnResolveAccept = 'mine-full' | 'theirs-full' | 'working' | 'base';
+
+export interface SvnConflictArtifacts {
+  baseFile?: string;
+  mineFile?: string;
+  theirsFile?: string;
+  baseRevision?: number;
+  theirsRevision?: number;
+  kind?: 'text' | 'property' | 'tree';
+}
+
+export interface SvnBlameLine {
+  lineNumber: number;
+  revision?: number;
+  author?: string;
+  date?: string;
+}
+
+export interface SvnListEntry {
+  kind: 'file' | 'dir';
+  name: string;
+  size?: number;
+  commit?: {
+    revision: number;
+    author?: string;
+    date?: string;
+  };
+}

@@ -1,6 +1,14 @@
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { RepositoryModel, extractBranchLabel } from '../src/scm/repositoryModel';
+import {
+  RepositoryModel,
+  buildBranchOrTagUrl,
+  extractBranchLabel,
+  extractIncomingEntries,
+  mergeSvnPropertyIgnoreValue,
+  parseRevisionRangeInput,
+  parseSearchRevisionQuery,
+} from '../src/scm/repositoryModel';
 import { SvnIgnoreMatcher } from '../src/scm/svnIgnore';
 import type { SvnStatusEntry } from '../src/svn/types';
 
@@ -196,5 +204,70 @@ describe('RepositoryModel', () => {
     grouped = model.classifyEntries();
     expect(grouped.staged.map((e) => e.relativePath)).toEqual(['a.cs', 'b.cs']);
     expect(grouped.changes).toEqual([]);
+  });
+});
+
+describe('Phase 3 pure helpers', () => {
+  it('extracts incoming remote entries and server HEAD revision from status -u', () => {
+    const summary = extractIncomingEntries([
+      {
+        targetPath: '.',
+        againstRevision: 48,
+        entries: [
+          makeEntry('local-only.ts', 'modified'),
+          makeEntry('remote-mod.ts', 'normal', {
+            reposStatus: { itemStatus: 'modified', propsStatus: 'none' },
+          }),
+          makeEntry('remote-props.ts', 'normal', {
+            reposStatus: { itemStatus: 'none', propsStatus: 'modified' },
+          }),
+          makeEntry('unchanged.ts', 'normal', {
+            reposStatus: { itemStatus: 'none', propsStatus: 'none' },
+          }),
+        ],
+      },
+    ]);
+
+    expect(summary.remoteHeadRevision).toBe(48);
+    expect(summary.incomingCount).toBe(2);
+    expect(summary.incomingEntries.map((e) => e.path)).toEqual([
+      'remote-mod.ts',
+      'remote-props.ts',
+    ]);
+  });
+
+  it('merges svn:ignore property lines without overwriting or duplicating', () => {
+    expect(mergeSvnPropertyIgnoreValue('*.tmp\r\nbin\r\n', ['bin', 'dist', '*.log'])).toEqual({
+      nextValue: '*.tmp\nbin\ndist\n*.log\n',
+      added: ['dist', '*.log'],
+    });
+    expect(mergeSvnPropertyIgnoreValue(undefined, ['temp.txt'])).toEqual({
+      nextValue: 'temp.txt\n',
+      added: ['temp.txt'],
+    });
+  });
+
+  it('builds encoded branch and tag URLs and rejects invalid names', () => {
+    expect(buildBranchOrTagUrl('https://svn.example.com/repo/', 'branch', 'feat/my feature')).toBe(
+      'https://svn.example.com/repo/branches/feat/my%20feature',
+    );
+    expect(buildBranchOrTagUrl('https://svn.example.com/repo', 'tag', 'v1.0.0')).toBe(
+      'https://svn.example.com/repo/tags/v1.0.0',
+    );
+    expect(() => buildBranchOrTagUrl('https://svn.example.com/repo', 'branch', '  ')).toThrow();
+  });
+
+  it('parses merge revision ranges and search revision queries', () => {
+    expect(parseRevisionRangeInput('')).toEqual([]);
+    expect(parseRevisionRangeInput('r120')).toEqual(['-c', '120']);
+    expect(parseRevisionRangeInput('120, r125')).toEqual(['-c', '120,125']);
+    expect(parseRevisionRangeInput('115-120')).toEqual(['-c', '115-120']);
+    expect(parseRevisionRangeInput('114:120')).toEqual(['-r', '114:120']);
+    expect(() => parseRevisionRangeInput('abc')).toThrow();
+
+    expect(parseSearchRevisionQuery('r42')).toBe(42);
+    expect(parseSearchRevisionQuery('#108')).toBe(108);
+    expect(parseSearchRevisionQuery('7')).toBe(7);
+    expect(parseSearchRevisionQuery('fix login')).toBeNull();
   });
 });

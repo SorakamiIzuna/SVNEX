@@ -234,32 +234,97 @@ export class SvnRunner {
     }
   }
 
+  private async withTempUtf8File<T>(
+    prefix: string,
+    content: string,
+    fn: (filePath: string) => Promise<T>,
+  ): Promise<T> {
+    const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const filePath = path.join(os.tmpdir(), `${prefix}-${uniqueSuffix}.txt`);
+    try {
+      await fs.writeFile(filePath, content, { encoding: 'utf8' });
+      return await fn(filePath);
+    } finally {
+      await fs.unlink(filePath).catch(() => {
+        // Best-effort cleanup of temp file.
+      });
+    }
+  }
+
   /**
    * Commits local modifications using a temporary UTF-8 message file (`-F ... --encoding UTF-8`)
    * so multiline messages, quotes, and non-ASCII characters work reliably across Windows codepages.
    */
   async commit(options: SvnCommitOptions): Promise<SvnRunResult> {
-    const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const messageFile = path.join(os.tmpdir(), `svnex-commit-msg-${uniqueSuffix}.txt`);
+    const targets = options.targets?.filter(Boolean) ?? [];
+    return this.withTempUtf8File('svnex-commit-msg', options.message, (messageFile) =>
+      this.runWithTargets(['commit', '-F', messageFile, '--encoding', 'UTF-8'], targets, {
+        cwd: options.cwd,
+        mode: 'write',
+        timeoutMs: options.timeoutMs,
+        token: options.token,
+      }),
+    );
+  }
 
-    try {
-      await fs.writeFile(messageFile, options.message, { encoding: 'utf8' });
-      const targets = options.targets?.filter(Boolean) ?? [];
-      return await this.runWithTargets(
-        ['commit', '-F', messageFile, '--encoding', 'UTF-8'],
-        targets,
+  /**
+   * Executes `svn copy --parents` (for creating branches/tags) using a UTF-8 message file.
+   */
+  async copy(options: {
+    cwd: string;
+    source: string;
+    destUrl: string;
+    message: string;
+    revision?: number;
+    timeoutMs?: number;
+    token?: CancellationTokenLike;
+  }): Promise<SvnRunResult> {
+    return this.withTempUtf8File('svnex-copy-msg', options.message, (messageFile) => {
+      const args = ['copy', '--parents'];
+      if (options.revision !== undefined) {
+        args.push('-r', String(options.revision));
+      }
+      args.push(options.source, options.destUrl, '-F', messageFile, '--encoding', 'UTF-8');
+      return this.run(args, {
+        cwd: options.cwd,
+        mode: 'write',
+        timeoutMs: options.timeoutMs,
+        token: options.token,
+      });
+    });
+  }
+
+  /**
+   * Sets an SVN property on a target using a temporary UTF-8 file (`-F ... --encoding UTF-8`)
+   * so multi-line values such as `svn:ignore` are written safely on Windows.
+   */
+  async setPropertyFromFile(options: {
+    cwd: string;
+    propName: string;
+    value: string;
+    targetPath: string;
+    timeoutMs?: number;
+    token?: CancellationTokenLike;
+  }): Promise<SvnRunResult> {
+    return this.withTempUtf8File('svnex-prop', options.value, (propFile) =>
+      this.run(
+        [
+          'propset',
+          options.propName,
+          '-F',
+          propFile,
+          '--encoding',
+          'UTF-8',
+          escapeSvnPegPath(options.targetPath),
+        ],
         {
           cwd: options.cwd,
           mode: 'write',
           timeoutMs: options.timeoutMs,
           token: options.token,
         },
-      );
-    } finally {
-      await fs.unlink(messageFile).catch(() => {
-        // Best-effort cleanup of temp file.
-      });
-    }
+      ),
+    );
   }
 
   get activeWriteQueues(): number {

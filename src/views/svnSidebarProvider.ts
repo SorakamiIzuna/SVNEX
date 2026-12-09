@@ -61,6 +61,8 @@ interface SerializedRepository {
   hasLoadedStatus: boolean;
   error?: string;
   totalCount: number;
+  incomingCount: number;
+  remoteHeadRevision?: number;
   counts: {
     conflicts: number;
     staged: number;
@@ -88,7 +90,17 @@ type WebviewInboundMessage =
   | { type: 'openFile'; fsPath: string }
   | {
       type: 'action';
-      action: 'stage' | 'unstage' | 'revert' | 'delete' | 'ignore' | 'resolve';
+      action:
+        | 'stage'
+        | 'unstage'
+        | 'revert'
+        | 'delete'
+        | 'ignore'
+        | 'resolve'
+        | 'openMergeEditor'
+        | 'acceptMine'
+        | 'acceptTheirs'
+        | 'acceptWorking';
       wcRoot: string;
       paths: string[];
     }
@@ -377,12 +389,9 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       case 'openItem': {
         const repo = this.manager.getRepositoryForPath(msg.wcRoot);
         const fileUri = vscode.Uri.file(msg.fsPath);
-        if (
-          !repo ||
-          msg.groupKind === 'unversioned' ||
-          msg.groupKind === 'conflicts' ||
-          msg.groupKind === 'ignored'
-        ) {
+        if (msg.groupKind === 'conflicts') {
+          await vscode.commands.executeCommand('svnex.openMergeEditor', fileUri, repo);
+        } else if (!repo || msg.groupKind === 'unversioned' || msg.groupKind === 'ignored') {
           await vscode.commands.executeCommand('vscode.open', fileUri);
         } else {
           await repo.openDiffForUri(fileUri);
@@ -407,6 +416,10 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           delete: 'svnex.delete',
           ignore: 'svnex.addToSvnIgnore',
           resolve: 'svnex.tortoiseResolve',
+          openMergeEditor: 'svnex.openMergeEditor',
+          acceptMine: 'svnex.resolveAcceptMine',
+          acceptTheirs: 'svnex.resolveAcceptTheirs',
+          acceptWorking: 'svnex.resolveAcceptWorking',
         };
         await vscode.commands.executeCommand(cmdMap[msg.action], uris[0], uris);
         return;
@@ -433,6 +446,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       case 'welcomeCommand': {
         const allowed = new Set([
           'svnex.linkSvnFolder',
+          'svnex.checkout',
           'svnex.refresh',
           'svnex.checkEnvironment',
           'svnex.tortoiseRepoBrowser',
@@ -499,6 +513,8 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           hasLoadedStatus: repo.hasLoadedStatus(),
           error: repo.getLastError(),
           totalCount: repo.getTotalVisibleCount(),
+          incomingCount: repo.getIncomingCount(),
+          remoteHeadRevision: repo.getRemoteHeadRevision(),
           counts: {
             conflicts: grouped.conflicts.length,
             staged: grouped.staged.length,
@@ -833,6 +849,10 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       trash: () => svgEl(['M3 4.2h10', 'M6 4.2V2.8h4v1.4', 'M4.5 4.2l.6 9h5.8l.6-9']),
       ignore: () => svgEl(['M2 8s2.3-4 6-4 6 4 6 4-2.3 4-6 4-6-4-6-4z', 'M2.5 2.5l11 11']),
       resolve: () => svgEl(['M9.8 2.8a3 3 0 0 0-3.6 3.6L2.6 10l1.4 1.4 3.6-3.6a3 3 0 0 0 3.6-3.6L9.8 5.6 8.4 4.2z']),
+      mergeEditor: () => svgEl(['M4 3v10', 'M12 3v5c0 2-4 2-4 5', 'M4 8c0 2 4 2 4 5']),
+      acceptMine: () => svgEl(['M3 8h7', 'M7 4l4 4-4 4', 'M13 3v10']),
+      acceptTheirs: () => svgEl(['M13 8H6', 'M9 4L5 8l4 4', 'M3 3v10']),
+      check: () => svgEl('M3 8.5l3.2 3.2L13 4.8'),
       openFile: () => svgEl(['M4 2.5h5.2L12.5 5.8v7.7H4z', 'M9 2.5v3.5h3.5']),
     };
 
@@ -892,6 +912,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
       const buttons = [
         { label: 'Select SVN Folder', cmd: 'svnex.linkSvnFolder', primary: true },
+        { label: 'Checkout from SVN...', cmd: 'svnex.checkout', primary: false },
         { label: 'Refresh Working Copies', cmd: 'svnex.refresh', primary: false },
         { label: 'Check SVN Environment', cmd: 'svnex.checkEnvironment', primary: false },
         { label: 'Open TortoiseSVN Repo-Browser', cmd: 'svnex.tortoiseRepoBrowser', primary: false },
@@ -967,6 +988,28 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           }),
         );
       } else if (groupKind === 'conflicts') {
+        if (isFileRow && paths.length === 1) {
+          actionsEl.appendChild(
+            makeActionButton(ICONS.mergeEditor, 'Open 3-Way Merge Editor', () => {
+              vscode.postMessage({ type: 'action', action: 'openMergeEditor', wcRoot: repo.wcRoot, paths });
+            }),
+          );
+        }
+        actionsEl.appendChild(
+          makeActionButton(ICONS.acceptMine, 'Accept Mine (Keep Local)', () => {
+            vscode.postMessage({ type: 'action', action: 'acceptMine', wcRoot: repo.wcRoot, paths });
+          }),
+        );
+        actionsEl.appendChild(
+          makeActionButton(ICONS.acceptTheirs, 'Accept Theirs (Take Incoming)', () => {
+            vscode.postMessage({ type: 'action', action: 'acceptTheirs', wcRoot: repo.wcRoot, paths });
+          }),
+        );
+        actionsEl.appendChild(
+          makeActionButton(ICONS.check, 'Mark as Resolved', () => {
+            vscode.postMessage({ type: 'action', action: 'acceptWorking', wcRoot: repo.wcRoot, paths });
+          }),
+        );
         actionsEl.appendChild(
           makeActionButton(ICONS.resolve, 'TortoiseSVN Resolve', () => {
             vscode.postMessage({ type: 'action', action: 'resolve', wcRoot: repo.wcRoot, paths });
@@ -1257,6 +1300,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
             if (c.changes > 0) parts.push(c.changes + ' changes');
             if (c.unversioned > 0) parts.push(c.unversioned + ' unversioned');
             if (c.missing > 0) parts.push(c.missing + ' missing');
+            if (repo.incomingCount > 0) parts.push(repo.incomingCount + ' incoming');
             banner.textContent = parts.length > 0 ? parts.join(' · ') : 'Working copy clean';
           }
           commitBox.appendChild(banner);

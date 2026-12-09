@@ -1,20 +1,42 @@
 import * as vscode from 'vscode';
 import type { SvnRepositoryManager } from '../scm/repositoryManager';
 
+function formatRelativeTime(timestampMs: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
+  if (diffSec < 60) {
+    return 'just now';
+  }
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) {
+    return `${min}m ago`;
+  }
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) {
+    return `${hrs}h ago`;
+  }
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
+
 /**
- * Displays the active SVN working copy branch and revision in the editor Status Bar.
- * Clicking it opens/focuses the dedicated SVNEX sidebar.
+ * Displays the active SVN working copy branch/revision and remote Sync/Incoming status
+ * in the editor Status Bar.
  */
 export class StatusBarController implements vscode.Disposable {
-  private readonly item: vscode.StatusBarItem;
+  private readonly branchItem: vscode.StatusBarItem;
+  private readonly syncItem: vscode.StatusBarItem;
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(private readonly manager: SvnRepositoryManager) {
-    this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
-    this.item.command = 'svnex.focusSidebar';
+    this.branchItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+    this.branchItem.command = 'svnex.branchQuickActions';
+
+    this.syncItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+    this.syncItem.command = 'svnex.sync';
 
     this.disposables.push(
-      this.item,
+      this.branchItem,
+      this.syncItem,
       manager.onDidChangeRepositories(() => this.update()),
       manager.onDidChangeActiveRepository(() => this.update()),
     );
@@ -24,7 +46,8 @@ export class StatusBarController implements vscode.Disposable {
   update(): void {
     const active = this.manager.getActiveRepository();
     if (!active) {
-      this.item.hide();
+      this.branchItem.hide();
+      this.syncItem.hide();
       return;
     }
 
@@ -34,9 +57,44 @@ export class StatusBarController implements vscode.Disposable {
     const revText = rev !== undefined ? ` r${rev}` : '';
     const countText = count > 0 ? ` (${count})` : '';
 
-    this.item.text = `$(git-branch) SVN: ${branch}${revText}${countText}`;
-    this.item.tooltip = `SVNEX Working Copy: ${active.wcRoot}\nClick to open SVN Sidebar`;
-    this.item.show();
+    this.branchItem.text = `$(git-branch) SVN: ${branch}${revText}${countText}`;
+    this.branchItem.tooltip =
+      `SVNEX Working Copy: ${active.wcRoot}\n` +
+      `Branch: ${branch}${revText}\n` +
+      `Click for Switch / Branch / Merge / Sidebar actions`;
+    this.branchItem.show();
+
+    const incomingCount = active.getIncomingCount();
+    const remoteHead = active.getRemoteHeadRevision();
+    const isChecking = active.isCheckingRemote();
+    const lastChecked = active.getLastRemoteCheckAt();
+    const remoteErr = active.getRemoteCheckError();
+
+    if (isChecking) {
+      this.syncItem.text = '$(sync~spin)';
+      this.syncItem.tooltip = 'Checking SVN server for incoming changes...';
+    } else if (incomingCount > 0) {
+      this.syncItem.text = `$(cloud-download) ${incomingCount}↓`;
+      const headLabel = remoteHead !== undefined ? ` (server HEAD r${remoteHead})` : '';
+      this.syncItem.tooltip =
+        `${incomingCount} incoming change(s) from SVN server${headLabel}\n` +
+        `Click to run SVN Update`;
+    } else {
+      this.syncItem.text = '$(sync)';
+      const lines = [`SVN Sync (${branch}${revText})`];
+      if (remoteHead !== undefined) {
+        lines.push(`Server HEAD: r${remoteHead} (up to date)`);
+      }
+      if (lastChecked !== undefined) {
+        lines.push(`Last checked: ${formatRelativeTime(lastChecked)}`);
+      }
+      if (remoteErr) {
+        lines.push(`Last check failed: ${remoteErr}`);
+      }
+      lines.push('Click to check incoming revisions (`svn status -u`)');
+      this.syncItem.tooltip = lines.join('\n');
+    }
+    this.syncItem.show();
   }
 
   dispose(): void {

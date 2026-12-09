@@ -19,6 +19,11 @@ interface GraphStatePayload {
   hasMore: boolean;
   error?: string;
   expandedRevision?: number;
+  searchQuery: string;
+  searchMode: boolean;
+  searching: boolean;
+  searchError?: string;
+  totalLoadedCount: number;
 }
 
 type GraphInboundMessage =
@@ -28,7 +33,28 @@ type GraphInboundMessage =
   | { type: 'toggleExpand'; revision: number }
   | { type: 'openDiff'; revision: number; change: SvnLogPathChange }
   | { type: 'openTortoiseLog' }
-  | { type: 'focusChanges' };
+  | { type: 'focusChanges' }
+  | { type: 'searchChanged'; query: string }
+  | { type: 'searchSubmit'; query: string }
+  | { type: 'clearSearch' };
+
+function matchesLogQuery(entry: SvnLogEntry, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) {
+    return true;
+  }
+  const revToken = `r${entry.revision}`;
+  if (revToken === q || String(entry.revision) === q || revToken.includes(q)) {
+    return true;
+  }
+  if (entry.author.toLowerCase().includes(q)) {
+    return true;
+  }
+  if (entry.message.toLowerCase().includes(q)) {
+    return true;
+  }
+  return entry.paths.some((p) => p.path.toLowerCase().includes(q));
+}
 
 /**
  * Provides the SVN Commit Graph panel in the SVNEX Activity Bar sidebar,
@@ -52,10 +78,17 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
       error?: string;
     }
   >();
+  private readonly searchQueryByRoot = new Map<string, string>();
+  private readonly serverSearchByRoot = new Map<
+    string,
+    { query: string; entries: SvnLogEntry[]; error?: string }
+  >();
   private loadingRoot: string | undefined;
   private loadingMoreRoot: string | undefined;
+  private searchingRoot: string | undefined;
   private expandedRevision: number | undefined;
   private fetchSeq = 0;
+  private searchSeq = 0;
 
   constructor(private readonly manager: SvnRepositoryManager) {
     this.disposables.push(
@@ -157,7 +190,17 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
     if (!active) {
       return;
     }
+    const query = (this.searchQueryByRoot.get(active.wcRoot) ?? '').trim();
+    if (query && this.serverSearchByRoot.get(active.wcRoot)?.query === query) {
+      await this.runServerSearch(active, query);
+      return;
+    }
     await this.fetchLog(active, false);
+  }
+
+  async focusSearch(): Promise<void> {
+    await vscode.commands.executeCommand('svnex.graphView.focus');
+    void this.view?.webview.postMessage({ type: 'focusSearch' });
   }
 
   private async ensureLoadedIfVisible(forceRefresh: boolean): Promise<void> {
@@ -213,6 +256,60 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
       case 'focusChanges':
         await vscode.commands.executeCommand('svnex.mainView.focus');
         break;
+      case 'searchChanged':
+        if (active) {
+          this.searchQueryByRoot.set(active.wcRoot, msg.query);
+          if (!msg.query.trim()) {
+            this.serverSearchByRoot.delete(active.wcRoot);
+          }
+          this.postState();
+        }
+        break;
+      case 'searchSubmit':
+        if (active) {
+          this.searchQueryByRoot.set(active.wcRoot, msg.query);
+          const trimmed = msg.query.trim();
+          if (!trimmed) {
+            this.serverSearchByRoot.delete(active.wcRoot);
+            this.postState();
+          } else {
+            await this.runServerSearch(active, trimmed);
+          }
+        }
+        break;
+      case 'clearSearch':
+        if (active) {
+          this.searchQueryByRoot.delete(active.wcRoot);
+          this.serverSearchByRoot.delete(active.wcRoot);
+          this.postState();
+        }
+        break;
+    }
+  }
+
+  private async runServerSearch(repo: SvnRepository, query: string): Promise<void> {
+    const wcRoot = repo.wcRoot;
+    const seq = ++this.searchSeq;
+    this.searchingRoot = wcRoot;
+    this.postState();
+
+    try {
+      const { entries } = await repo.searchLog(query, 200);
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      this.serverSearchByRoot.set(wcRoot, { query, entries });
+    } catch (error) {
+      if (seq !== this.searchSeq) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.serverSearchByRoot.set(wcRoot, { query, entries: [], error: message });
+    } finally {
+      if (this.searchingRoot === wcRoot) {
+        this.searchingRoot = undefined;
+      }
+      this.postState();
     }
   }
 
@@ -294,22 +391,46 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
         loading: false,
         loadingMore: false,
         hasMore: false,
+        searchQuery: '',
+        searchMode: false,
+        searching: false,
+        totalLoadedCount: 0,
       };
     }
 
     const cached = this.cacheByRoot.get(active.wcRoot);
+    const baseEntries = cached?.entries ?? [];
+    const searchQuery = this.searchQueryByRoot.get(active.wcRoot) ?? '';
+    const trimmedQuery = searchQuery.trim();
+    const serverSearch = this.serverSearchByRoot.get(active.wcRoot);
+    const useServerResults = Boolean(
+      trimmedQuery && serverSearch && serverSearch.query === trimmedQuery,
+    );
+
+    let entries = baseEntries;
+    if (useServerResults && serverSearch) {
+      entries = serverSearch.entries;
+    } else if (trimmedQuery) {
+      entries = baseEntries.filter((entry) => matchesLogQuery(entry, trimmedQuery));
+    }
+
     return {
       repoName: path.basename(active.wcRoot) || active.wcRoot,
       wcRoot: active.wcRoot,
       branch: active.getBranchLabel(),
       currentRevision: active.getRevision(),
       dirtyCount: active.getTotalVisibleCount(),
-      entries: cached?.entries ?? [],
+      entries,
       loading: this.loadingRoot === active.wcRoot,
       loadingMore: this.loadingMoreRoot === active.wcRoot,
-      hasMore: cached?.hasMore ?? false,
+      hasMore: trimmedQuery ? false : (cached?.hasMore ?? false),
       error: cached?.error,
       expandedRevision: this.expandedRevision,
+      searchQuery,
+      searchMode: trimmedQuery.length > 0,
+      searching: this.searchingRoot === active.wcRoot,
+      searchError: useServerResults ? serverSearch?.error : undefined,
+      totalLoadedCount: baseEntries.length,
     };
   }
 
@@ -547,14 +668,111 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
     .load-more-btn {
       width: 100%;
     }
+    .search-bar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 8px;
+      background: var(--vscode-sideBar-background);
+      border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.18));
+    }
+    .search-input-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+    }
+    .search-input {
+      width: 100%;
+      padding: 3px 22px 3px 7px;
+      border-radius: 2px;
+      border: 1px solid var(--vscode-input-border, transparent);
+      background: var(--vscode-input-background);
+      color: var(--vscode-input-foreground);
+      font-family: inherit;
+      font-size: 12px;
+      outline: none;
+    }
+    .search-input:focus {
+      border-color: var(--vscode-focusBorder);
+    }
+    .search-input::placeholder {
+      color: var(--vscode-input-placeholderForeground);
+    }
+    .search-clear {
+      position: absolute;
+      right: 3px;
+      border: none;
+      background: transparent;
+      color: var(--vscode-descriptionForeground);
+      cursor: pointer;
+      padding: 0 4px;
+      font-size: 13px;
+      line-height: 1;
+      display: none;
+    }
+    .search-clear.visible {
+      display: inline-block;
+    }
+    .search-clear:hover {
+      color: var(--vscode-foreground);
+    }
+    .search-hint {
+      padding: 4px 10px;
+      font-size: 11px;
+      color: var(--vscode-descriptionForeground);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
   </style>
 </head>
 <body>
+  <div class="search-bar">
+    <div class="search-input-wrap">
+      <input id="searchInput" class="search-input" type="text" placeholder="Filter or Enter to search server (msg, author, r123)..." />
+      <button id="searchClearBtn" class="search-clear" type="button" title="Clear search">×</button>
+    </div>
+    <button id="searchSubmitBtn" class="btn-secondary" type="button" title="Search SVN server history (svn log --search)">Find</button>
+  </div>
   <div id="root"></div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const root = document.getElementById('root');
+    const searchInput = document.getElementById('searchInput');
+    const searchClearBtn = document.getElementById('searchClearBtn');
+    const searchSubmitBtn = document.getElementById('searchSubmitBtn');
+
+    searchInput.addEventListener('input', () => {
+      searchClearBtn.classList.toggle('visible', searchInput.value.length > 0);
+      vscode.postMessage({ type: 'searchChanged', query: searchInput.value });
+    });
+    searchInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        vscode.postMessage({ type: 'searchSubmit', query: searchInput.value });
+      } else if (ev.key === 'Escape' && searchInput.value) {
+        ev.preventDefault();
+        searchInput.value = '';
+        searchClearBtn.classList.remove('visible');
+        vscode.postMessage({ type: 'clearSearch' });
+      }
+    });
+    searchClearBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      searchClearBtn.classList.remove('visible');
+      vscode.postMessage({ type: 'clearSearch' });
+      searchInput.focus();
+    });
+    searchSubmitBtn.addEventListener('click', () => {
+      vscode.postMessage({ type: 'searchSubmit', query: searchInput.value });
+    });
 
     function formatRelativeDate(iso) {
       if (!iso) return '';
@@ -600,7 +818,33 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
     }
 
     function render(state) {
+      if (document.activeElement !== searchInput && searchInput.value !== (state.searchQuery || '')) {
+        searchInput.value = state.searchQuery || '';
+      }
+      searchClearBtn.classList.toggle('visible', (searchInput.value || '').length > 0);
+      searchSubmitBtn.disabled = !!state.searching;
+      searchSubmitBtn.textContent = state.searching ? '...' : 'Find';
+
       root.innerHTML = '';
+
+      if (state.searching && state.entries.length === 0) {
+        const box = document.createElement('div');
+        box.className = 'state-banner';
+        box.textContent = 'Searching SVN repository history...';
+        root.appendChild(box);
+        return;
+      }
+
+      if (state.searchError) {
+        const box = document.createElement('div');
+        box.className = 'state-banner';
+        const err = document.createElement('div');
+        err.className = 'error-text';
+        err.textContent = state.searchError;
+        box.appendChild(err);
+        root.appendChild(box);
+        return;
+      }
 
       if (state.loading && state.entries.length === 0) {
         const box = document.createElement('div');
@@ -640,17 +884,41 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
         return;
       }
 
+      if (state.searchMode) {
+        const hint = document.createElement('div');
+        hint.className = 'search-hint';
+        const txt = document.createElement('span');
+        txt.textContent = state.searching
+          ? 'Searching server...'
+          : state.entries.length + ' match(es) for "' + state.searchQuery.trim() + '"';
+        hint.appendChild(txt);
+        if (state.entries.length === 0 && !state.searching) {
+          const srvBtn = document.createElement('button');
+          srvBtn.className = 'btn-secondary';
+          srvBtn.textContent = 'Search Server';
+          srvBtn.addEventListener('click', () =>
+            vscode.postMessage({ type: 'searchSubmit', query: state.searchQuery }),
+          );
+          hint.appendChild(srvBtn);
+        }
+        root.appendChild(hint);
+      }
+
       if (state.entries.length === 0) {
         const box = document.createElement('div');
         box.className = 'state-banner';
         const text = document.createElement('div');
-        text.textContent = 'No commits found in SVN history.';
-        const retry = document.createElement('button');
-        retry.className = 'btn-secondary';
-        retry.textContent = 'Load History';
-        retry.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
+        text.textContent = state.searchMode
+          ? 'No loaded commits matched. Press Enter or "Search Server" to query older revisions.'
+          : 'No commits found in SVN history.';
         box.appendChild(text);
-        box.appendChild(retry);
+        if (!state.searchMode) {
+          const retry = document.createElement('button');
+          retry.className = 'btn-secondary';
+          retry.textContent = 'Load History';
+          retry.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
+          box.appendChild(retry);
+        }
         root.appendChild(box);
         return;
       }
@@ -658,7 +926,7 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
       const list = document.createElement('div');
       list.className = 'graph-list';
 
-      const hasDirtyNode = state.dirtyCount > 0;
+      const hasDirtyNode = !state.searchMode && state.dirtyCount > 0;
       if (hasDirtyNode) {
         const wRow = document.createElement('div');
         wRow.className = 'commit-row working-row';
@@ -828,6 +1096,9 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
       const payload = event.data;
       if (payload && payload.type === 'state') {
         render(payload.state);
+      } else if (payload && payload.type === 'focusSearch') {
+        searchInput.focus();
+        searchInput.select();
       }
     });
 

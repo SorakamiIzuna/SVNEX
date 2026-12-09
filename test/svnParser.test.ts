@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseSingleSvnInfoXml,
+  parseSvnBlameXml,
+  parseSvnConflictInfoXml,
   parseSvnInfoXml,
+  parseSvnListXml,
   parseSvnLogXml,
+  parseSvnPropertiesXml,
   parseSvnStatusXml,
 } from '../src/svn/svnParser';
 
@@ -137,8 +141,10 @@ describe('SvnXmlParser - info', () => {
 });
 
 describe('SvnXmlParser - log', () => {
-  it('returns empty array for empty log XML', () => {
+  it('returns empty array for empty log XML and self-closing or whitespace-only <log> root', () => {
     expect(parseSvnLogXml('')).toEqual([]);
+    expect(parseSvnLogXml('<?xml version="1.0" encoding="UTF-8"?>\n<log>\n</log>')).toEqual([]);
+    expect(parseSvnLogXml('<?xml version="1.0" encoding="UTF-8"?>\n<log/>')).toEqual([]);
   });
 
   it('parses single and multi-path svn log --xml -v entries', () => {
@@ -187,6 +193,106 @@ describe('SvnXmlParser - log', () => {
       date: '2026-12-08T10:00:00.000000Z',
       message: '',
       paths: [{ action: 'D', kind: 'file', path: '/trunk/obsolete.txt' }],
+    });
+  });
+});
+
+describe('SvnXmlParser - Phase 3 (blame, list, properties, conflict info)', () => {
+  it('parses svn blame --xml including uncommitted lines', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<blame>
+  <target path="app.ts">
+    <entry line-number="1">
+      <commit revision="42">
+        <author>hoang</author>
+        <date>2026-12-09T04:10:00.000000Z</date>
+      </commit>
+    </entry>
+    <entry line-number="2"/>
+  </target>
+</blame>`;
+
+    expect(parseSvnBlameXml(xml)).toEqual([
+      {
+        lineNumber: 1,
+        revision: 42,
+        author: 'hoang',
+        date: '2026-12-09T04:10:00.000000Z',
+      },
+      { lineNumber: 2 },
+    ]);
+    expect(parseSvnBlameXml('')).toEqual([]);
+  });
+
+  it('parses svn list --xml for branches and tags', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<lists>
+  <list path="https://svn.example.com/repo/branches">
+    <entry kind="dir">
+      <name>feature-x</name>
+      <commit revision="99">
+        <author>alice</author>
+        <date>2026-12-08T12:00:00.000000Z</date>
+      </commit>
+    </entry>
+    <entry kind="file">
+      <name>README.txt</name>
+      <size>128</size>
+    </entry>
+  </list>
+</lists>`;
+
+    expect(parseSvnListXml(xml)).toEqual([
+      {
+        kind: 'dir',
+        name: 'feature-x',
+        commit: {
+          revision: 99,
+          author: 'alice',
+          date: '2026-12-08T12:00:00.000000Z',
+        },
+      },
+      {
+        kind: 'file',
+        name: 'README.txt',
+        size: 128,
+      },
+    ]);
+  });
+
+  it('parses svn proplist --xml -v preserving multiline svn:ignore values and CR entities', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<properties>
+  <target path=".">
+    <property name="svn:ignore">*.log&#13;
+bin&#13;
+</property>
+  </target>
+</properties>`;
+
+    expect(parseSvnPropertiesXml(xml)).toEqual({
+      'svn:ignore': '*.log\r\nbin\r\n',
+    });
+    expect(parseSvnPropertiesXml('')).toEqual({});
+  });
+
+  it('parses conflict artifact paths from svn info --xml', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<info>
+  <entry kind="file" path="shared.txt" revision="5">
+    <conflict type="text">
+      <prev-base-file>shared.txt.r4</prev-base-file>
+      <prev-wc-file>shared.txt.mine</prev-wc-file>
+      <cur-base-file>shared.txt.r5</cur-base-file>
+    </conflict>
+  </entry>
+</info>`;
+
+    expect(parseSvnConflictInfoXml(xml)).toEqual({
+      baseFile: 'shared.txt.r4',
+      mineFile: 'shared.txt.mine',
+      theirsFile: 'shared.txt.r5',
+      kind: 'text',
     });
   });
 });
