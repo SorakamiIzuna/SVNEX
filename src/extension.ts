@@ -7,8 +7,10 @@ import { SvnExecutableFinder, findWorkingCopyRoot } from './svn/svnFinder';
 import { parseSingleSvnInfoXml } from './svn/svnParser';
 import { SvnRunner } from './svn/svnRunner';
 import { TortoiseLauncher } from './svn/tortoiseLauncher';
+import { ChangesTreeProvider } from './views/changesTreeProvider';
+import { CommitWebviewProvider } from './views/commitWebviewProvider';
+import { GraphWebviewProvider } from './views/graphWebviewProvider';
 import { StatusBarController } from './views/statusBarController';
-import { SvnSidebarProvider } from './views/svnSidebarProvider';
 
 interface ExtensionConfiguration {
   svnPath: string;
@@ -28,9 +30,9 @@ function readConfiguration(): ExtensionConfiguration {
 }
 
 /**
- * Activates the SVNEX extension: initializes SVN runner, unified Activity Bar sidebar
- * (Working Directory root + Commit Box + Folder TreeView), Status Bar, Diff/Decorations,
- * and TortoiseSVN quick actions.
+ * Activates the SVNEX extension: initializes SVN runner, Activity Bar sidebar
+ * (Working Copy commit box, native Changes TreeView, and SVN Commit Graph),
+ * Status Bar, Diff/Decorations, and TortoiseSVN quick actions.
  */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const output = vscode.window.createOutputChannel('SVNEX');
@@ -85,19 +87,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     output,
   );
 
-  const sidebarProvider = new SvnSidebarProvider(repositoryManager, context.workspaceState);
+  const commitViewProvider = new CommitWebviewProvider(repositoryManager);
+  const changesTreeProvider = new ChangesTreeProvider(repositoryManager);
+  const changesTreeView = vscode.window.createTreeView(ChangesTreeProvider.viewId, {
+    treeDataProvider: changesTreeProvider,
+    showCollapseAll: true,
+    canSelectMany: true,
+  });
+  changesTreeProvider.attachTreeView(changesTreeView);
+
+  const graphViewProvider = new GraphWebviewProvider(repositoryManager);
   const statusBarController = new StatusBarController(repositoryManager);
 
   registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
 
-  const setListCmd = vscode.commands.registerCommand('svnex.setViewAsList', () =>
-    sidebarProvider.setViewMode('list'),
-  );
-  const setTreeCmd = vscode.commands.registerCommand('svnex.setViewAsTree', () =>
-    sidebarProvider.setViewMode('tree'),
-  );
-  const toggleViewCmd = vscode.commands.registerCommand('svnex.toggleViewMode', () =>
-    sidebarProvider.toggleViewMode(),
+  const refreshGraphCmd = vscode.commands.registerCommand('svnex.refreshGraph', () =>
+    graphViewProvider.refresh(),
   );
 
   const checkEnvironmentCmd = vscode.commands.registerCommand(
@@ -170,12 +175,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     contentProvider,
     decorationProvider,
     repositoryManager,
-    sidebarProvider,
+    commitViewProvider,
+    changesTreeProvider,
+    graphViewProvider,
     statusBarController,
-    setListCmd,
-    setTreeCmd,
-    toggleViewCmd,
-    vscode.window.registerWebviewViewProvider(SvnSidebarProvider.viewType, sidebarProvider, {
+    refreshGraphCmd,
+    vscode.window.registerWebviewViewProvider(CommitWebviewProvider.viewType, commitViewProvider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+    vscode.window.registerWebviewViewProvider(GraphWebviewProvider.viewType, graphViewProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.workspace.registerTextDocumentContentProvider(SVN_BASE_SCHEME, contentProvider),
@@ -186,11 +194,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   await repositoryManager.scanWorkspaceFolders();
-  output.appendLine(
-    `[svnex] Extension activated (${repositoryManager.getRepositories().length} SVN working copy found).`,
-  );
 }
 
 export function deactivate(): void {
-  // Cleanup handled via context.subscriptions.
+  // All subscriptions are disposed automatically via ExtensionContext.
 }

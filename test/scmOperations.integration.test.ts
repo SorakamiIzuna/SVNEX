@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseSvnStatusXml } from '../src/svn/svnParser';
+import { parseSvnLogXml, parseSvnStatusXml } from '../src/svn/svnParser';
 import { createTempSvnSandbox, type TempSvnSandbox } from './helpers/svnTestHarness';
 
 const sandboxes: TempSvnSandbox[] = [];
@@ -104,5 +104,47 @@ describe('Phase 1 SVN operations integration', () => {
     expect(entries.some((e) => e.path === 'shared.txt' && e.itemStatus === 'conflicted')).toBe(
       true,
     );
+  });
+
+  it('retrieves commit history with svn log --xml -v and cats deleted/spaced files by peg revision', async () => {
+    const sb = await createTempSvnSandbox();
+    sandboxes.push(sb);
+
+    const spacedFile = path.join(sb.wcDir, 'my doc.txt');
+    await fs.writeFile(spacedFile, 'v1\n', 'utf8');
+    await sb.runner.run(['add', spacedFile], { cwd: sb.wcDir, mode: 'write' });
+    await sb.runner.commit({
+      cwd: sb.wcDir,
+      message: 'feat: add spaced doc',
+      targets: [spacedFile],
+    });
+
+    await sb.runner.run(['delete', spacedFile], { cwd: sb.wcDir, mode: 'write' });
+    await sb.runner.commit({
+      cwd: sb.wcDir,
+      message: 'chore: remove spaced doc',
+      targets: [spacedFile],
+    });
+
+    const logRes = await sb.runner.run(
+      ['log', '--xml', '-v', '-r', 'HEAD:1', '-l', '10', sb.wcDir],
+      { cwd: sb.wcDir, mode: 'read' },
+    );
+    const logEntries = parseSvnLogXml(logRes.stdout);
+    expect(logEntries.length).toBeGreaterThanOrEqual(2);
+
+    const deleteCommit = logEntries.find((e) => e.message === 'chore: remove spaced doc');
+    const addCommit = logEntries.find((e) => e.message === 'feat: add spaced doc');
+    expect(deleteCommit).toBeDefined();
+    expect(addCommit).toBeDefined();
+    expect(deleteCommit?.paths[0]).toMatchObject({ action: 'D', path: '/trunk/my doc.txt' });
+
+    const prevRev = String(deleteCommit!.revision - 1);
+    const encodedTarget = `${sb.repoUrl}/trunk/${encodeURIComponent('my doc.txt')}@${prevRev}`;
+    const histCat = await sb.runner.run(['cat', '-r', prevRev, encodedTarget], {
+      cwd: sb.wcDir,
+      mode: 'read',
+    });
+    expect(histCat.stdout).toBe('v1\n');
   });
 });

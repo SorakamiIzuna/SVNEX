@@ -1,5 +1,13 @@
 import { XMLParser } from 'fast-xml-parser';
-import type { SvnInfoResult, SvnItemStatus, SvnStatusEntry, SvnStatusResult } from './types';
+import type {
+  SvnInfoResult,
+  SvnItemStatus,
+  SvnLogEntry,
+  SvnLogPathAction,
+  SvnLogPathChange,
+  SvnStatusEntry,
+  SvnStatusResult,
+} from './types';
 
 const VALID_ITEM_STATUSES = new Set<SvnItemStatus>([
   'added',
@@ -18,7 +26,7 @@ const VALID_ITEM_STATUSES = new Set<SvnItemStatus>([
   'unversioned',
 ]);
 
-const ARRAY_TAGS = new Set(['entry', 'target', 'changelist']);
+const ARRAY_TAGS = new Set(['entry', 'target', 'changelist', 'logentry', 'path']);
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -284,4 +292,107 @@ export function parseSvnInfoXml(xml: string): SvnInfoResult[] {
 export function parseSingleSvnInfoXml(xml: string): SvnInfoResult | null {
   const items = parseSvnInfoXml(xml);
   return items[0] ?? null;
+}
+
+function normalizeLogAction(value: unknown): SvnLogPathAction {
+  const str = asString(value);
+  if (str === 'A' || str === 'D' || str === 'M' || str === 'R') {
+    return str;
+  }
+  return 'M';
+}
+
+function normalizeLogKind(value: unknown): SvnLogPathChange['kind'] {
+  const str = asString(value);
+  if (str === 'file' || str === 'dir') {
+    return str;
+  }
+  return 'unknown';
+}
+
+function extractXmlText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'boolean') {
+    return String(node);
+  }
+  const rec = asRecord(node);
+  if (!rec) {
+    return '';
+  }
+  return asString(rec['#text']) ?? '';
+}
+
+/**
+ * Parses the XML output of `svn log --xml` (with optional `-v` paths).
+ */
+export function parseSvnLogXml(xml: string): SvnLogEntry[] {
+  const trimmed = xml.trim();
+  if (!trimmed) {
+    return [];
+  }
+
+  const doc = asRecord(xmlParser.parse(trimmed));
+  const logNode = asRecord(doc?.log);
+  if (!logNode) {
+    throw new Error('Invalid SVN log XML: missing <log> root element.');
+  }
+
+  const entries: SvnLogEntry[] = [];
+  for (const rawEntry of asArray(logNode.logentry)) {
+    const entry = asRecord(rawEntry);
+    if (!entry) {
+      continue;
+    }
+
+    const revision = parseOptionalInt(entry['@_revision']);
+    if (revision === undefined) {
+      continue;
+    }
+
+    const pathsContainer = asRecord(entry.paths);
+    const paths: SvnLogPathChange[] = [];
+    if (pathsContainer) {
+      for (const rawPath of asArray(pathsContainer.path)) {
+        const pathRec = asRecord(rawPath);
+        if (pathRec) {
+          const pathText = extractXmlText(pathRec).trim();
+          if (!pathText) {
+            continue;
+          }
+          const change: SvnLogPathChange = {
+            action: normalizeLogAction(pathRec['@_action']),
+            kind: normalizeLogKind(pathRec['@_kind']),
+            path: pathText,
+          };
+          const copyFromPath = asString(pathRec['@_copyfrom-path']);
+          if (copyFromPath) {
+            change.copyFromPath = copyFromPath;
+          }
+          const copyFromRev = parseOptionalInt(pathRec['@_copyfrom-rev']);
+          if (copyFromRev !== undefined) {
+            change.copyFromRev = copyFromRev;
+          }
+          paths.push(change);
+        } else {
+          const pathText = extractXmlText(rawPath).trim();
+          if (pathText) {
+            paths.push({
+              action: 'M',
+              kind: 'unknown',
+              path: pathText,
+            });
+          }
+        }
+      }
+    }
+
+    entries.push({
+      revision,
+      author: asString(entry.author) ?? '',
+      date: asString(entry.date) ?? '',
+      message: extractXmlText(entry.msg),
+      paths,
+    });
+  }
+
+  return entries;
 }

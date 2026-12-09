@@ -152,3 +152,21 @@ export interface SvnInfoResult {
   lastChangedAuthor?: string;
   lastChangedDate?: string;
 }
+
+export type SvnLogPathAction = 'A' | 'D' | 'M' | 'R';
+
+export interface SvnLogPathChange {
+  action: SvnLogPathAction;
+  kind: 'file' | 'dir' | 'unknown';
+  path: string;
+  copyFromPath?: string;
+  copyFromRev?: number;
+}
+
+export interface SvnLogEntry {
+  revision: number;
+  author: string;
+  date: string;
+  message: string;
+  paths: SvnLogPathChange[];
+}

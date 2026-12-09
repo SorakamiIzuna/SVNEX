@@ -31,7 +31,9 @@ type WebviewInboundMessage =
   | { type: 'ready' }
   | { type: 'messageChanged'; value: string }
   | { type: 'selectRepo'; wcRoot: string }
-  | { type: 'commit' };
+  | { type: 'commit' }
+  | { type: 'linkFolder' }
+  | { type: 'refresh' };
 
 /**
  * Provides the Commit Message input box, Commit button, and quick actions
@@ -41,7 +43,7 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
   static readonly viewType = 'svnex.commitView';
 
   private view: vscode.WebviewView | undefined;
-  private activeRepoSubscription: vscode.Disposable | undefined;
+  private activeRepoSubscriptions: vscode.Disposable[] = [];
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(private readonly manager: SvnRepositoryManager) {
@@ -59,14 +61,23 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
   }
 
   private bindActiveRepoEvents(): void {
-    this.activeRepoSubscription?.dispose();
+    for (const d of this.activeRepoSubscriptions) {
+      d.dispose();
+    }
+    this.activeRepoSubscriptions = [];
     const active = this.manager.getActiveRepository();
     if (active) {
-      this.activeRepoSubscription = active.onDidChangeCommitMessage((msg) => {
-        this.postMessageOnly(msg);
-      });
-    } else {
-      this.activeRepoSubscription = undefined;
+      this.activeRepoSubscriptions.push(
+        active.onDidChangeCommitMessage((msg) => {
+          this.postMessageOnly(msg);
+        }),
+        active.onDidRefresh(() => {
+          this.postState();
+        }),
+        active.onDidStageChange(() => {
+          this.postState();
+        }),
+      );
     }
   }
 
@@ -126,6 +137,12 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
       case 'commit':
         await vscode.commands.executeCommand('svnex.commit', active);
         break;
+      case 'linkFolder':
+        await vscode.commands.executeCommand('svnex.linkSvnFolder');
+        break;
+      case 'refresh':
+        await vscode.commands.executeCommand('svnex.refresh');
+        break;
     }
   }
 
@@ -173,6 +190,19 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
     if (!this.view) {
       return;
     }
+    const repos = this.manager.getRepositories();
+    const active = this.manager.getActiveRepository();
+    if (active) {
+      const rootName = path.basename(active.wcRoot) || active.wcRoot;
+      this.view.title = repos.length > 1 ? `${rootName} (${repos.length})` : rootName;
+      const rev = active.getRevision();
+      const branch = active.getBranchLabel();
+      this.view.description = rev !== undefined ? `${branch} • r${rev}` : branch;
+    } else {
+      this.view.title = 'Working Copy';
+      this.view.description = undefined;
+    }
+
     void this.view.webview.postMessage({
       type: 'state',
       state: this.buildState(),
@@ -284,26 +314,57 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
       font-weight: 500;
     }
     .hidden { display: none; }
+    .empty-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--vscode-descriptionForeground);
+    }
+    .empty-actions {
+      display: flex;
+      gap: 6px;
+    }
+    button.secondary {
+      background: var(--vscode-button-secondaryBackground);
+      color: var(--vscode-button-secondaryForeground);
+    }
+    button.secondary:hover {
+      background: var(--vscode-button-secondaryHoverBackground);
+    }
   </style>
 </head>
 <body>
-  <div id="repoSelectRow" class="row hidden">
-    <select id="repoSelect" title="Select SVN Working Copy"></select>
+  <div id="emptyState" class="empty-box hidden">
+    <div>No SVN working copy detected in this workspace.</div>
+    <div class="empty-actions">
+      <button id="linkFolderBtn" class="primary" type="button">Select SVN Folder...</button>
+      <button id="emptyRefreshBtn" class="secondary" type="button">Refresh</button>
+    </div>
   </div>
-  <div id="singleRepoRow" class="row repo-header">
-    <span id="branchBadge">SVN</span>
-    <span id="revBadge"></span>
-  </div>
-  <div class="row" style="margin-bottom: 6px;">
-    <textarea id="msgInput" placeholder="Message (Ctrl+Enter to commit)"></textarea>
-  </div>
-  <button id="commitBtn" class="primary" type="button">Commit</button>
-  <div class="status-line">
-    <span id="summaryText"></span>
+  <div id="repoContent">
+    <div id="repoSelectRow" class="row hidden">
+      <select id="repoSelect" title="Select SVN Working Copy"></select>
+    </div>
+    <div id="singleRepoRow" class="row repo-header hidden">
+      <span id="branchBadge">SVN</span>
+      <span id="revBadge"></span>
+    </div>
+    <div class="row" style="margin-bottom: 6px;">
+      <textarea id="msgInput" placeholder="Message (Ctrl+Enter to commit)"></textarea>
+    </div>
+    <button id="commitBtn" class="primary" type="button">Commit</button>
+    <div class="status-line">
+      <span id="summaryText"></span>
+    </div>
   </div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    const emptyState = document.getElementById('emptyState');
+    const repoContent = document.getElementById('repoContent');
+    const linkFolderBtn = document.getElementById('linkFolderBtn');
+    const emptyRefreshBtn = document.getElementById('emptyRefreshBtn');
     const repoSelectRow = document.getElementById('repoSelectRow');
     const repoSelect = document.getElementById('repoSelect');
     const singleRepoRow = document.getElementById('singleRepoRow');
@@ -329,6 +390,8 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
     });
 
     commitBtn.addEventListener('click', () => vscode.postMessage({ type: 'commit' }));
+    linkFolderBtn.addEventListener('click', () => vscode.postMessage({ type: 'linkFolder' }));
+    emptyRefreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
 
     window.addEventListener('message', (event) => {
       const payload = event.data;
@@ -344,6 +407,14 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
       }
 
       const state = payload.state;
+      if (!state.repos || state.repos.length === 0) {
+        emptyState.classList.remove('hidden');
+        repoContent.classList.add('hidden');
+        return;
+      }
+      emptyState.classList.add('hidden');
+      repoContent.classList.remove('hidden');
+
       if (msgInput.value !== state.message && document.activeElement !== msgInput) {
         msgInput.value = state.message;
       }
@@ -364,10 +435,7 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
         }
       } else {
         repoSelectRow.classList.add('hidden');
-        singleRepoRow.classList.remove('hidden');
-        const single = state.repos[0];
-        branchBadge.textContent = single ? single.name + ' · ' + state.branch : state.branch;
-        revBadge.textContent = state.revision !== undefined ? 'r' + state.revision : '';
+        singleRepoRow.classList.add('hidden');
       }
 
       msgInput.placeholder = 'Message (Ctrl+Enter to commit on ' + state.branch + ')';
@@ -411,7 +479,10 @@ export class CommitWebviewProvider implements vscode.WebviewViewProvider, vscode
   }
 
   dispose(): void {
-    this.activeRepoSubscription?.dispose();
+    for (const d of this.activeRepoSubscriptions) {
+      d.dispose();
+    }
+    this.activeRepoSubscriptions = [];
     for (const d of this.disposables) {
       d.dispose();
     }

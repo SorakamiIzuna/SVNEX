@@ -10,6 +10,20 @@ export function toSvnBaseUri(fileUri: vscode.Uri, wcRoot: string): vscode.Uri {
   return fileUri.with({ scheme: SVN_BASE_SCHEME, query });
 }
 
+export function toSvnRevisionUri(
+  virtualUri: vscode.Uri,
+  wcRoot: string,
+  revision: number,
+  targetUrl: string,
+): vscode.Uri {
+  const query = new URLSearchParams({
+    wcRoot,
+    rev: String(revision),
+    targetUrl,
+  }).toString();
+  return virtualUri.with({ scheme: SVN_BASE_SCHEME, query });
+}
+
 export function toSvnEmptyUri(fileUri: vscode.Uri): vscode.Uri {
   return fileUri.with({ scheme: SVN_EMPTY_SCHEME, query: 'empty=1' });
 }
@@ -45,6 +59,8 @@ export class SvnContentProvider implements vscode.TextDocumentContentProvider, v
     const fileUri = uri.with({ scheme: 'file', query: '' });
     const fsPath = fileUri.fsPath;
     const params = new URLSearchParams(uri.query);
+    const rev = params.get('rev');
+    const targetUrl = params.get('targetUrl');
     const wcRoot = params.get('wcRoot') ?? (await findWorkingCopyRoot(fsPath));
 
     if (!wcRoot) {
@@ -52,14 +68,15 @@ export class SvnContentProvider implements vscode.TextDocumentContentProvider, v
     }
 
     try {
-      const result = await this.runner.run(['cat', '-r', 'BASE', fsPath], {
+      const catTarget = rev && targetUrl ? `${targetUrl}@${rev}` : fsPath;
+      const result = await this.runner.run(['cat', '-r', rev ?? 'BASE', catTarget], {
         cwd: wcRoot,
         mode: 'read',
         token,
       });
       return result.stdout;
     } catch {
-      // Unversioned, newly added, or non-text entries have no BASE revision content.
+      // Unversioned, newly added, or non-text entries have no BASE/revision content.
       return '';
     }
   }

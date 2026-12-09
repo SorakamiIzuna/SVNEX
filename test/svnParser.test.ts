@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseSingleSvnInfoXml, parseSvnInfoXml, parseSvnStatusXml } from '../src/svn/svnParser';
+import {
+  parseSingleSvnInfoXml,
+  parseSvnInfoXml,
+  parseSvnLogXml,
+  parseSvnStatusXml,
+} from '../src/svn/svnParser';
 
 describe('SvnXmlParser - status', () => {
   it('returns empty array for empty stdout', () => {
@@ -127,6 +132,61 @@ describe('SvnXmlParser - info', () => {
       lastChangedRevision: 125,
       lastChangedAuthor: 'hoang',
       lastChangedDate: '2026-12-09T04:10:00.000000Z',
+    });
+  });
+});
+
+describe('SvnXmlParser - log', () => {
+  it('returns empty array for empty log XML', () => {
+    expect(parseSvnLogXml('')).toEqual([]);
+  });
+
+  it('parses single and multi-path svn log --xml -v entries', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<log>
+  <logentry revision="694">
+    <author>007</author>
+    <date>2026-12-09T03:00:00.000000Z</date>
+    <paths>
+      <path kind="file" action="M">/trunk/src/app.ts</path>
+      <path kind="file" action="A" copyfrom-path="/trunk/src/old.ts" copyfrom-rev="690">/trunk/src/new.ts</path>
+    </paths>
+    <msg>12345</msg>
+  </logentry>
+  <logentry revision="693">
+    <author>alice</author>
+    <date>2026-12-08T10:00:00.000000Z</date>
+    <paths>
+      <path kind="file" action="D">/trunk/obsolete.txt</path>
+    </paths>
+    <msg></msg>
+  </logentry>
+</log>`;
+
+    const log = parseSvnLogXml(xml);
+    expect(log).toHaveLength(2);
+    expect(log[0]).toEqual({
+      revision: 694,
+      author: '007',
+      date: '2026-12-09T03:00:00.000000Z',
+      message: '12345',
+      paths: [
+        { action: 'M', kind: 'file', path: '/trunk/src/app.ts' },
+        {
+          action: 'A',
+          kind: 'file',
+          path: '/trunk/src/new.ts',
+          copyFromPath: '/trunk/src/old.ts',
+          copyFromRev: 690,
+        },
+      ],
+    });
+    expect(log[1]).toEqual({
+      revision: 693,
+      author: 'alice',
+      date: '2026-12-08T10:00:00.000000Z',
+      message: '',
+      paths: [{ action: 'D', kind: 'file', path: '/trunk/obsolete.txt' }],
     });
   });
 });
