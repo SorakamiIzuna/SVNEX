@@ -1,7 +1,12 @@
 import * as vscode from 'vscode';
+import { registerScmCommands } from './commands/scmCommands';
+import { SVN_BASE_SCHEME, SVN_EMPTY_SCHEME, SvnContentProvider } from './scm/contentProvider';
+import { SvnFileDecorationProvider } from './scm/decorationProvider';
+import { SvnRepositoryManager } from './scm/repositoryManager';
 import { SvnExecutableFinder, findWorkingCopyRoot } from './svn/svnFinder';
 import { parseSingleSvnInfoXml } from './svn/svnParser';
 import { SvnRunner } from './svn/svnRunner';
+import { TortoiseLauncher } from './svn/tortoiseLauncher';
 
 interface ExtensionConfiguration {
   svnPath: string;
@@ -21,10 +26,10 @@ function readConfiguration(): ExtensionConfiguration {
 }
 
 /**
- * Activates the SVNEX extension (Phase 0 foundation: environment discovery,
- * output logging, and core SVN CLI runner).
+ * Activates the SVNEX extension: initializes SVN runner, SCM repositories,
+ * Diff/QuickDiff/Decorations providers, and TortoiseSVN quick actions.
  */
-export function activate(context: vscode.ExtensionContext): void {
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const output = vscode.window.createOutputChannel('SVNEX');
   const finder = new SvnExecutableFinder();
 
@@ -38,6 +43,25 @@ export function activate(context: vscode.ExtensionContext): void {
     logger: output,
     debugLogging: () => readConfiguration().enableDebugLogging,
   });
+
+  const tortoiseLauncher = new TortoiseLauncher(async () => {
+    const cfg = readConfiguration();
+    const found = await finder.findTortoiseProc({
+      customTortoiseProcPath: cfg.tortoiseProcPath,
+    });
+    return found?.path ?? null;
+  }, output);
+
+  const contentProvider = new SvnContentProvider(runner);
+  const decorationProvider = new SvnFileDecorationProvider();
+  const repositoryManager = new SvnRepositoryManager(
+    runner,
+    contentProvider,
+    decorationProvider,
+    context.workspaceState,
+  );
+
+  registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
 
   const checkEnvironmentCmd = vscode.commands.registerCommand(
     'svnex.checkEnvironment',
@@ -103,8 +127,22 @@ export function activate(context: vscode.ExtensionContext): void {
     output.show(true);
   });
 
-  context.subscriptions.push(output, checkEnvironmentCmd, showOutputCmd);
-  output.appendLine('[svnex] Extension activated (Phase 0 foundation).');
+  context.subscriptions.push(
+    output,
+    contentProvider,
+    decorationProvider,
+    repositoryManager,
+    vscode.workspace.registerTextDocumentContentProvider(SVN_BASE_SCHEME, contentProvider),
+    vscode.workspace.registerTextDocumentContentProvider(SVN_EMPTY_SCHEME, contentProvider),
+    vscode.window.registerFileDecorationProvider(decorationProvider),
+    checkEnvironmentCmd,
+    showOutputCmd,
+  );
+
+  await repositoryManager.scanWorkspaceFolders();
+  output.appendLine(
+    `[svnex] Extension activated (${repositoryManager.getRepositories().length} SVN working copy found).`,
+  );
 }
 
 export function deactivate(): void {

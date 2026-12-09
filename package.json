@@ -28,14 +28,358 @@
   "contributes": {
     "commands": [
       {
+        "command": "svnex.commit",
+        "title": "Commit",
+        "category": "SVN",
+        "icon": "$(check)"
+      },
+      {
+        "command": "svnex.update",
+        "title": "Update",
+        "category": "SVN",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "svnex.refresh",
+        "title": "Refresh",
+        "category": "SVN",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "svnex.stage",
+        "title": "Stage Changes",
+        "category": "SVN",
+        "icon": "$(add)"
+      },
+      {
+        "command": "svnex.stageAll",
+        "title": "Stage All Changes",
+        "category": "SVN",
+        "icon": "$(add)"
+      },
+      {
+        "command": "svnex.unstage",
+        "title": "Unstage Changes",
+        "category": "SVN",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "svnex.unstageAll",
+        "title": "Unstage All Changes",
+        "category": "SVN",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "svnex.add",
+        "title": "Add to SVN",
+        "category": "SVN",
+        "icon": "$(add)"
+      },
+      {
+        "command": "svnex.delete",
+        "title": "Delete from SVN",
+        "category": "SVN",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "svnex.revert",
+        "title": "Revert Changes",
+        "category": "SVN",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "svnex.revertAll",
+        "title": "Revert All Changes",
+        "category": "SVN",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "svnex.cleanup",
+        "title": "Cleanup Working Copy",
+        "category": "SVN",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "svnex.openChanges",
+        "title": "Open Changes",
+        "category": "SVN",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "svnex.openFile",
+        "title": "Open File",
+        "category": "SVN",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "svnex.tortoiseQuickMenu",
+        "title": "Quick Actions...",
+        "category": "TortoiseSVN",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "svnex.tortoiseCommit",
+        "title": "Commit (TortoiseSVN)",
+        "category": "TortoiseSVN",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "svnex.tortoiseUpdate",
+        "title": "Update (TortoiseSVN)",
+        "category": "TortoiseSVN"
+      },
+      {
+        "command": "svnex.tortoiseLog",
+        "title": "Show Log (TortoiseSVN)",
+        "category": "TortoiseSVN"
+      },
+      {
+        "command": "svnex.tortoiseRepoBrowser",
+        "title": "Repo-Browser (TortoiseSVN)",
+        "category": "TortoiseSVN"
+      },
+      {
+        "command": "svnex.tortoiseDiff",
+        "title": "Diff (TortoiseSVN)",
+        "category": "TortoiseSVN"
+      },
+      {
+        "command": "svnex.tortoiseResolve",
+        "title": "Resolve (TortoiseSVN)",
+        "category": "TortoiseSVN"
+      },
+      {
+        "command": "svnex.tortoiseMerge",
+        "title": "Merge (TortoiseSVN)",
+        "category": "TortoiseSVN"
+      },
+      {
         "command": "svnex.checkEnvironment",
-        "title": "SVNEX: Check SVN & TortoiseSVN Environment"
+        "title": "Check SVN & TortoiseSVN Environment",
+        "category": "SVNEX"
       },
       {
         "command": "svnex.showOutput",
-        "title": "SVNEX: Show Output Log"
+        "title": "Show Output Log",
+        "category": "SVNEX"
       }
     ],
+    "submenus": [
+      {
+        "id": "svnex.tortoiseSubmenu",
+        "label": "TortoiseSVN"
+      }
+    ],
+    "menus": {
+      "scm/title": [
+        {
+          "command": "svnex.commit",
+          "when": "scmProvider == svnex",
+          "group": "navigation@1"
+        },
+        {
+          "command": "svnex.refresh",
+          "when": "scmProvider == svnex",
+          "group": "navigation@2"
+        },
+        {
+          "command": "svnex.update",
+          "when": "scmProvider == svnex",
+          "group": "navigation@3"
+        },
+        {
+          "command": "svnex.tortoiseQuickMenu",
+          "when": "scmProvider == svnex",
+          "group": "navigation@4"
+        },
+        {
+          "command": "svnex.stageAll",
+          "when": "scmProvider == svnex",
+          "group": "1_staging@1"
+        },
+        {
+          "command": "svnex.unstageAll",
+          "when": "scmProvider == svnex",
+          "group": "1_staging@2"
+        },
+        {
+          "command": "svnex.revertAll",
+          "when": "scmProvider == svnex",
+          "group": "2_changes@1"
+        },
+        {
+          "command": "svnex.cleanup",
+          "when": "scmProvider == svnex",
+          "group": "3_maintenance@1"
+        },
+        {
+          "command": "svnex.tortoiseCommit",
+          "when": "scmProvider == svnex",
+          "group": "4_tortoise@1"
+        },
+        {
+          "command": "svnex.tortoiseUpdate",
+          "when": "scmProvider == svnex",
+          "group": "4_tortoise@2"
+        },
+        {
+          "command": "svnex.tortoiseLog",
+          "when": "scmProvider == svnex",
+          "group": "4_tortoise@3"
+        },
+        {
+          "command": "svnex.tortoiseRepoBrowser",
+          "when": "scmProvider == svnex",
+          "group": "4_tortoise@4"
+        },
+        {
+          "command": "svnex.tortoiseMerge",
+          "when": "scmProvider == svnex",
+          "group": "4_tortoise@5"
+        },
+        {
+          "command": "svnex.tortoiseResolve",
+          "when": "scmProvider == svnex",
+          "group": "4_tortoise@6"
+        },
+        {
+          "command": "svnex.showOutput",
+          "when": "scmProvider == svnex",
+          "group": "9_diagnostics@1"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "svnex.stageAll",
+          "when": "scmProvider == svnex && (scmResourceGroup == changes || scmResourceGroup == unversioned)",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.revertAll",
+          "when": "scmProvider == svnex && scmResourceGroup == changes",
+          "group": "inline@2"
+        },
+        {
+          "command": "svnex.unstageAll",
+          "when": "scmProvider == svnex && scmResourceGroup == staged",
+          "group": "inline@1"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "svnex.revert",
+          "when": "scmProvider == svnex && scmResourceGroup == changes",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.stage",
+          "when": "scmProvider == svnex && (scmResourceGroup == changes || scmResourceGroup == unversioned)",
+          "group": "inline@2"
+        },
+        {
+          "command": "svnex.unstage",
+          "when": "scmProvider == svnex && scmResourceGroup == staged",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.revert",
+          "when": "scmProvider == svnex && scmResourceGroup == missing",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.delete",
+          "when": "scmProvider == svnex && scmResourceGroup == missing",
+          "group": "inline@2"
+        },
+        {
+          "command": "svnex.tortoiseResolve",
+          "when": "scmProvider == svnex && scmResourceGroup == conflicts",
+          "group": "inline@1"
+        },
+        {
+          "command": "svnex.openFile",
+          "when": "scmProvider == svnex",
+          "group": "1_open@1"
+        },
+        {
+          "command": "svnex.openChanges",
+          "when": "scmProvider == svnex && scmResourceGroup != unversioned",
+          "group": "1_open@2"
+        },
+        {
+          "command": "svnex.stage",
+          "when": "scmProvider == svnex && (scmResourceGroup == changes || scmResourceGroup == unversioned)",
+          "group": "2_modify@1"
+        },
+        {
+          "command": "svnex.unstage",
+          "when": "scmProvider == svnex && scmResourceGroup == staged",
+          "group": "2_modify@1"
+        },
+        {
+          "command": "svnex.revert",
+          "when": "scmProvider == svnex && (scmResourceGroup == changes || scmResourceGroup == staged || scmResourceGroup == missing || scmResourceGroup == conflicts)",
+          "group": "2_modify@2"
+        },
+        {
+          "command": "svnex.delete",
+          "when": "scmProvider == svnex && (scmResourceGroup == changes || scmResourceGroup == staged || scmResourceGroup == missing)",
+          "group": "2_modify@3"
+        },
+        {
+          "command": "svnex.tortoiseCommit",
+          "when": "scmProvider == svnex",
+          "group": "4_tortoise@1"
+        },
+        {
+          "command": "svnex.tortoiseDiff",
+          "when": "scmProvider == svnex && scmResourceGroup != unversioned",
+          "group": "4_tortoise@2"
+        },
+        {
+          "command": "svnex.tortoiseLog",
+          "when": "scmProvider == svnex && scmResourceGroup != unversioned",
+          "group": "4_tortoise@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "svnex.tortoiseSubmenu",
+          "when": "svnex.hasRepositories",
+          "group": "5_cutcopypaste@99"
+        }
+      ],
+      "svnex.tortoiseSubmenu": [
+        {
+          "command": "svnex.tortoiseCommit",
+          "group": "1_main@1"
+        },
+        {
+          "command": "svnex.tortoiseUpdate",
+          "group": "1_main@2"
+        },
+        {
+          "command": "svnex.tortoiseLog",
+          "group": "1_main@3"
+        },
+        {
+          "command": "svnex.tortoiseDiff",
+          "group": "1_main@4"
+        },
+        {
+          "command": "svnex.tortoiseRepoBrowser",
+          "group": "2_repo@1"
+        },
+        {
+          "command": "svnex.tortoiseMerge",
+          "group": "2_repo@2"
+        },
+        {
+          "command": "svnex.tortoiseResolve",
+          "group": "2_repo@3"
+        }
+      ]
+    },
     "configuration": {
       "title": "SVNEX",
       "properties": {
@@ -59,6 +403,17 @@
           "type": "boolean",
           "default": false,
           "description": "Log verbose SVN CLI execution details to the SVNEX output channel."
+        },
+        "svnex.enableSmartCommit": {
+          "type": "string",
+          "enum": ["prompt", "all", "off"],
+          "default": "prompt",
+          "enumDescriptions": [
+            "Ask whether to commit all tracked changes when nothing is staged.",
+            "Automatically commit all tracked changes when nothing is staged.",
+            "Require changes to be staged before committing."
+          ],
+          "description": "Controls commit behavior when no changes are staged."
         }
       }
     }

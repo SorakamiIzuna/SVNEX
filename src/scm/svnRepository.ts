@@ -1,0 +1,572 @@
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { parseSingleSvnInfoXml, parseSvnStatusXml } from '../svn/svnParser';
+import type { SvnRunner } from '../svn/svnRunner';
+import type { SvnItemStatus } from '../svn/types';
+import type { SvnContentProvider } from './contentProvider';
+import { toSvnBaseUri, toSvnEmptyUri } from './contentProvider';
+import type {
+  CommitTargetResolution,
+  NormalizedSvnEntry,
+  SmartCommitMode,
+} from './repositoryModel';
+import { RepositoryModel } from './repositoryModel';
+
+const STAGED_STATE_KEY_PREFIX = 'svnex.stagedPaths:';
+const REFRESH_DEBOUNCE_MS = 350;
+
+function getResourceDecorations(
+  entry: NormalizedSvnEntry,
+): vscode.SourceControlResourceDecorations {
+  const isConflicted =
+    entry.itemStatus === 'conflicted' || entry.propsStatus === 'conflicted' || entry.treeConflicted;
+
+  if (isConflicted) {
+    return {
+      tooltip: 'Conflicted',
+      iconPath: new vscode.ThemeIcon(
+        'warning',
+        new vscode.ThemeColor('gitDecoration.conflictingResourceForeground'),
+      ),
+    };
+  }
+
+  const iconByStatus: Partial<
+    Record<SvnItemStatus, { icon: string; color: string; label: string }>
+  > = {
+    modified: {
+      icon: 'diff-modified',
+      color: 'gitDecoration.modifiedResourceForeground',
+      label: 'Modified',
+    },
+    added: {
+      icon: 'diff-added',
+      color: 'gitDecoration.addedResourceForeground',
+      label: 'Added',
+    },
+    deleted: {
+      icon: 'diff-removed',
+      color: 'gitDecoration.deletedResourceForeground',
+      label: 'Deleted',
+    },
+    replaced: {
+      icon: 'diff-renamed',
+      color: 'gitDecoration.modifiedResourceForeground',
+      label: 'Replaced',
+    },
+    merged: {
+      icon: 'diff-modified',
+      color: 'gitDecoration.modifiedResourceForeground',
+      label: 'Merged',
+    },
+    unversioned: {
+      icon: 'question',
+      color: 'gitDecoration.untrackedResourceForeground',
+      label: 'Unversioned',
+    },
+    missing: {
+      icon: 'alert',
+      color: 'gitDecoration.deletedResourceForeground',
+      label: 'Missing',
+    },
+  };
+
+  const meta = iconByStatus[entry.itemStatus] ?? {
+    icon: 'diff-modified',
+    color: 'gitDecoration.modifiedResourceForeground',
+    label: entry.propsStatus !== 'none' ? 'Properties Modified' : entry.itemStatus,
+  };
+
+  return {
+    tooltip: meta.label,
+    strikeThrough: entry.itemStatus === 'deleted' || entry.itemStatus === 'missing',
+    faded: entry.itemStatus === 'unversioned',
+    iconPath: new vscode.ThemeIcon(meta.icon, new vscode.ThemeColor(meta.color)),
+  };
+}
+
+function isInsideSvnMetadataDir(fsPath: string): boolean {
+  const segments = fsPath.split(/[\\/]/);
+  return segments.includes('.svn');
+}
+
+function isPathWithinRoot(fsPath: string, wcRoot: string): boolean {
+  const normalizedTarget =
+    process.platform === 'win32' ? path.resolve(fsPath).toLowerCase() : path.resolve(fsPath);
+  const normalizedRoot =
+    process.platform === 'win32' ? path.resolve(wcRoot).toLowerCase() : path.resolve(wcRoot);
+  return (
+    normalizedTarget === normalizedRoot ||
+    normalizedTarget.startsWith(`${normalizedRoot}${path.sep}`)
+  );
+}
+
+/**
+ * Connects an SVN working copy (`RepositoryModel` + `SvnRunner`) to VS Code's
+ * Source Control UI (`vscode.SourceControl`), QuickDiff, FileSystemWatcher, and SCM actions.
+ */
+export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposable {
+  readonly wcRoot: string;
+  readonly rootUri: vscode.Uri;
+  readonly sourceControl: vscode.SourceControl;
+
+  readonly conflictsGroup: vscode.SourceControlResourceGroup;
+  readonly stagedGroup: vscode.SourceControlResourceGroup;
+  readonly changesGroup: vscode.SourceControlResourceGroup;
+  readonly unversionedGroup: vscode.SourceControlResourceGroup;
+  readonly missingGroup: vscode.SourceControlResourceGroup;
+
+  private readonly model: RepositoryModel;
+  private readonly disposables: vscode.Disposable[] = [];
+  private readonly onDidRefreshEmitter = new vscode.EventEmitter<void>();
+  readonly onDidRefresh = this.onDidRefreshEmitter.event;
+
+  private refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  private refreshInFlight: Promise<void> | undefined;
+  private refreshQueued = false;
+  private disposed = false;
+
+  constructor(
+    wcRoot: string,
+    label: string,
+    private readonly runner: SvnRunner,
+    private readonly contentProvider: SvnContentProvider,
+    private readonly workspaceState: vscode.Memento,
+  ) {
+    this.wcRoot = path.resolve(wcRoot);
+    this.rootUri = vscode.Uri.file(this.wcRoot);
+
+    const savedStaged = this.workspaceState.get<string[]>(
+      `${STAGED_STATE_KEY_PREFIX}${this.wcRoot}`,
+      [],
+    );
+    this.model = new RepositoryModel(this.wcRoot, { initialStagedPaths: savedStaged });
+
+    this.sourceControl = vscode.scm.createSourceControl('svnex', label, this.rootUri);
+    this.sourceControl.quickDiffProvider = this;
+    this.sourceControl.acceptInputCommand = {
+      command: 'svnex.commit',
+      title: 'Commit',
+      arguments: [this],
+    };
+    this.sourceControl.inputBox.placeholder = `Message (Ctrl+Enter to commit on "${label}")`;
+
+    this.conflictsGroup = this.sourceControl.createResourceGroup('conflicts', 'Merge / Conflicts');
+    this.conflictsGroup.hideWhenEmpty = true;
+
+    this.stagedGroup = this.sourceControl.createResourceGroup('staged', 'Staged Changes');
+    this.stagedGroup.hideWhenEmpty = true;
+
+    this.changesGroup = this.sourceControl.createResourceGroup('changes', 'Changes');
+    this.changesGroup.hideWhenEmpty = false;
+
+    this.unversionedGroup = this.sourceControl.createResourceGroup('unversioned', 'Unversioned');
+    this.unversionedGroup.hideWhenEmpty = true;
+
+    this.missingGroup = this.sourceControl.createResourceGroup('missing', 'Missing');
+    this.missingGroup.hideWhenEmpty = true;
+
+    this.setupWatchers();
+    this.disposables.push(
+      this.sourceControl,
+      this.conflictsGroup,
+      this.stagedGroup,
+      this.changesGroup,
+      this.unversionedGroup,
+      this.missingGroup,
+      this.onDidRefreshEmitter,
+    );
+  }
+
+  private setupWatchers(): void {
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(this.wcRoot, '**/*'),
+    );
+
+    const scheduleIfRelevant = (uri: vscode.Uri) => {
+      if (uri.scheme !== 'file' || isInsideSvnMetadataDir(uri.fsPath)) {
+        return;
+      }
+      this.scheduleRefresh();
+    };
+
+    this.disposables.push(
+      watcher,
+      watcher.onDidChange(scheduleIfRelevant),
+      watcher.onDidCreate(scheduleIfRelevant),
+      watcher.onDidDelete(scheduleIfRelevant),
+      vscode.workspace.onDidSaveTextDocument((doc) => {
+        if (doc.uri.scheme === 'file' && isPathWithinRoot(doc.uri.fsPath, this.wcRoot)) {
+          this.scheduleRefresh();
+        }
+      }),
+    );
+  }
+
+  scheduleRefresh(delayMs = REFRESH_DEBOUNCE_MS): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.refreshTimer !== undefined) {
+      clearTimeout(this.refreshTimer);
+    }
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = undefined;
+      void this.refresh();
+    }, delayMs);
+  }
+
+  async refresh(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    if (this.refreshInFlight) {
+      this.refreshQueued = true;
+      return this.refreshInFlight;
+    }
+
+    this.refreshInFlight = (async () => {
+      do {
+        this.refreshQueued = false;
+        await this.performRefresh();
+      } while (this.refreshQueued && !this.disposed);
+    })().finally(() => {
+      this.refreshInFlight = undefined;
+    });
+
+    return this.refreshInFlight;
+  }
+
+  private async performRefresh(): Promise<void> {
+    try {
+      const [statusResult, infoResult] = await Promise.all([
+        this.runner.run(['status', '--xml'], { cwd: this.wcRoot, mode: 'read' }),
+        this.runner
+          .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
+          .catch(() => null),
+      ]);
+
+      if (this.disposed) {
+        return;
+      }
+
+      if (infoResult) {
+        this.model.updateInfo(parseSingleSvnInfoXml(infoResult.stdout));
+      }
+
+      const parsedStatus = parseSvnStatusXml(statusResult.stdout);
+      const allEntries = parsedStatus.flatMap((group) => group.entries);
+      this.model.updateEntries(allEntries);
+
+      await this.persistStagedPaths();
+      this.syncUiState();
+      this.onDidRefreshEmitter.fire();
+    } catch {
+      // Errors are logged by SvnRunner; keep last known UI state intact.
+    }
+  }
+
+  private syncUiState(): void {
+    const grouped = this.model.classifyEntries();
+
+    this.conflictsGroup.resourceStates = grouped.conflicts.map((entry) =>
+      this.toResourceState(entry, 'conflicted'),
+    );
+    this.stagedGroup.resourceStates = grouped.staged.map((entry) =>
+      this.toResourceState(entry, `staged:${entry.itemStatus}`),
+    );
+    this.changesGroup.resourceStates = grouped.changes.map((entry) =>
+      this.toResourceState(entry, entry.itemStatus),
+    );
+    this.unversionedGroup.resourceStates = grouped.unversioned.map((entry) =>
+      this.toResourceState(entry, 'unversioned'),
+    );
+    this.missingGroup.resourceStates = grouped.missing.map((entry) =>
+      this.toResourceState(entry, 'missing'),
+    );
+
+    this.sourceControl.count = this.model.getTotalVisibleCount();
+
+    const branch = this.model.getBranchLabel();
+    const rev = this.model.getInfo()?.revision;
+    const revLabel = rev !== undefined ? ` (r${rev})` : '';
+    this.sourceControl.inputBox.placeholder = `Message (Ctrl+Enter to commit on ${branch})`;
+    this.sourceControl.statusBarCommands = [
+      {
+        command: 'svnex.update',
+        title: `$(git-branch) ${branch}${revLabel}`,
+        tooltip: `SVN Working Copy: ${this.wcRoot}\nClick to Update Working Copy`,
+        arguments: [this],
+      },
+      {
+        command: 'svnex.tortoiseCommit',
+        title: '$(link-external) TortoiseSVN',
+        tooltip: 'Quick Open TortoiseSVN Commit',
+        arguments: [this],
+      },
+    ];
+  }
+
+  private toResourceState(
+    entry: NormalizedSvnEntry,
+    contextValue: string,
+  ): vscode.SourceControlResourceState {
+    const resourceUri = vscode.Uri.file(entry.fsPath);
+    const command = this.buildOpenResourceCommand(entry, resourceUri);
+
+    return {
+      resourceUri,
+      command,
+      decorations: getResourceDecorations(entry),
+      contextValue,
+    };
+  }
+
+  private buildOpenResourceCommand(
+    entry: NormalizedSvnEntry,
+    resourceUri: vscode.Uri,
+  ): vscode.Command {
+    if (
+      entry.itemStatus === 'unversioned' ||
+      entry.itemStatus === 'conflicted' ||
+      entry.treeConflicted
+    ) {
+      return {
+        command: 'vscode.open',
+        title: 'Open File',
+        arguments: [resourceUri],
+      };
+    }
+
+    return {
+      command: 'svnex.openChanges',
+      title: 'Open Changes',
+      arguments: [resourceUri, this],
+    };
+  }
+
+  openDiffForUri(fileUri: vscode.Uri): Thenable<unknown> {
+    const entry = this.model.findEntryByPath(fileUri.fsPath);
+    const rel = entry?.relativePath ?? path.basename(fileUri.fsPath);
+
+    if (!entry || entry.itemStatus === 'unversioned') {
+      return vscode.commands.executeCommand('vscode.open', fileUri);
+    }
+
+    if (entry.itemStatus === 'added') {
+      return vscode.commands.executeCommand(
+        'vscode.diff',
+        toSvnEmptyUri(fileUri),
+        fileUri,
+        `${rel} (Added)`,
+      );
+    }
+
+    if (entry.itemStatus === 'deleted' || entry.itemStatus === 'missing') {
+      return vscode.commands.executeCommand(
+        'vscode.diff',
+        toSvnBaseUri(fileUri, this.wcRoot),
+        toSvnEmptyUri(fileUri),
+        `${rel} (Deleted)`,
+      );
+    }
+
+    return vscode.commands.executeCommand(
+      'vscode.diff',
+      toSvnBaseUri(fileUri, this.wcRoot),
+      fileUri,
+      `${rel} (BASE ↔ Working Copy)`,
+    );
+  }
+
+  provideOriginalResource(uri: vscode.Uri): vscode.Uri | undefined {
+    if (uri.scheme !== 'file' || !isPathWithinRoot(uri.fsPath, this.wcRoot)) {
+      return undefined;
+    }
+
+    const entry = this.model.findEntryByPath(uri.fsPath);
+    if (entry && (entry.itemStatus === 'unversioned' || entry.itemStatus === 'added')) {
+      return undefined;
+    }
+
+    return toSvnBaseUri(uri, this.wcRoot);
+  }
+
+  getAllEntries(): readonly NormalizedSvnEntry[] {
+    return this.model.getAllEntries();
+  }
+
+  getStagedPaths(): string[] {
+    return this.model.getStagedPaths();
+  }
+
+  getGroupedSnapshot() {
+    return this.model.classifyEntries();
+  }
+
+  resolveCommitTargets(smartCommit: SmartCommitMode): CommitTargetResolution {
+    return this.model.resolveCommitTargets(smartCommit);
+  }
+
+  containsPath(fsPath: string): boolean {
+    return isPathWithinRoot(fsPath, this.wcRoot);
+  }
+
+  async stage(fsPaths: string[]): Promise<void> {
+    if (fsPaths.length === 0) {
+      return;
+    }
+
+    const toAdd: string[] = [];
+    for (const p of fsPaths) {
+      const entry = this.model.findEntryByPath(p);
+      if (entry?.itemStatus === 'unversioned') {
+        toAdd.push(entry.fsPath);
+      }
+    }
+
+    if (toAdd.length > 0) {
+      await this.runner.run(['add', '--parents', ...toAdd], {
+        cwd: this.wcRoot,
+        mode: 'write',
+      });
+    }
+
+    this.model.stagePaths(fsPaths);
+    await this.persistStagedPaths();
+    await this.refresh();
+  }
+
+  async stageAll(): Promise<void> {
+    const grouped = this.model.classifyEntries();
+    const targets = [
+      ...grouped.changes.map((e) => e.fsPath),
+      ...grouped.unversioned.map((e) => e.fsPath),
+    ];
+    await this.stage(targets);
+  }
+
+  async unstage(fsPaths: string[]): Promise<void> {
+    this.model.unstagePaths(fsPaths);
+    await this.persistStagedPaths();
+    this.syncUiState();
+  }
+
+  async unstageAll(): Promise<void> {
+    this.model.unstageAll();
+    await this.persistStagedPaths();
+    this.syncUiState();
+  }
+
+  async add(fsPaths: string[]): Promise<void> {
+    if (fsPaths.length === 0) {
+      return;
+    }
+    await this.runner.run(['add', '--parents', ...fsPaths], {
+      cwd: this.wcRoot,
+      mode: 'write',
+    });
+    await this.refresh();
+  }
+
+  async delete(fsPaths: string[], force = false): Promise<void> {
+    if (fsPaths.length === 0) {
+      return;
+    }
+    const args = force ? ['delete', '--force', ...fsPaths] : ['delete', ...fsPaths];
+    await this.runner.run(args, {
+      cwd: this.wcRoot,
+      mode: 'write',
+    });
+    this.model.unstagePaths(fsPaths);
+    await this.persistStagedPaths();
+    await this.refresh();
+  }
+
+  async revert(fsPaths: string[]): Promise<void> {
+    if (fsPaths.length === 0) {
+      return;
+    }
+    await this.runner.run(['revert', ...fsPaths], {
+      cwd: this.wcRoot,
+      mode: 'write',
+    });
+    this.model.unstagePaths(fsPaths);
+    this.contentProvider.invalidateMany(
+      fsPaths.map((p) => vscode.Uri.file(p)),
+      this.wcRoot,
+    );
+    await this.persistStagedPaths();
+    await this.refresh();
+  }
+
+  async revertAll(): Promise<void> {
+    await this.runner.run(['revert', '-R', this.wcRoot], {
+      cwd: this.wcRoot,
+      mode: 'write',
+    });
+    this.model.unstageAll();
+    await this.persistStagedPaths();
+    await this.refresh();
+  }
+
+  async commit(
+    message: string,
+    targets: string[],
+    token?: vscode.CancellationToken,
+  ): Promise<void> {
+    await this.runner.commit({
+      cwd: this.wcRoot,
+      message,
+      targets,
+      token,
+    });
+    this.model.unstagePaths(targets);
+    this.contentProvider.invalidateMany(
+      targets.map((p) => vscode.Uri.file(p)),
+      this.wcRoot,
+    );
+    this.sourceControl.inputBox.value = '';
+    await this.persistStagedPaths();
+    await this.refresh();
+  }
+
+  async update(token?: vscode.CancellationToken): Promise<string> {
+    const result = await this.runner.run(['update', '--accept', 'postpone', this.wcRoot], {
+      cwd: this.wcRoot,
+      mode: 'write',
+      token,
+    });
+    this.contentProvider.invalidateMany(
+      this.model.getAllEntries().map((e) => vscode.Uri.file(e.fsPath)),
+      this.wcRoot,
+    );
+    await this.refresh();
+    return result.stdout.trim();
+  }
+
+  async cleanup(): Promise<void> {
+    await this.runner.run(['cleanup', this.wcRoot], {
+      cwd: this.wcRoot,
+      mode: 'write',
+    });
+    await this.refresh();
+  }
+
+  private async persistStagedPaths(): Promise<void> {
+    await this.workspaceState.update(
+      `${STAGED_STATE_KEY_PREFIX}${this.wcRoot}`,
+      this.model.getStagedPaths(),
+    );
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.refreshTimer !== undefined) {
+      clearTimeout(this.refreshTimer);
+    }
+    for (const d of this.disposables) {
+      d.dispose();
+    }
+  }
+}

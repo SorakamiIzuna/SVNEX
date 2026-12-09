@@ -11,5 +11,4 @@ eslint.config.mjs
 .prettierrc.json
 ROADMAP.md
 **/*.ts
-**/*.map
-!dist/**
+!dist/*.js

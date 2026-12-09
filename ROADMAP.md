@@ -87,19 +87,19 @@ src/
 ---
 
 ### Phase 1 — Core Source Control (`Ctrl+Shift+G`) & Nút mở nhanh (MVP)
-- [ ] **Phát hiện Working Copy:** Tự nhận diện repo SVN khi mở workspace (hỗ trợ multi-root workspace và nested folder).
-- [ ] **Panel Source Control (`Ctrl+Shift+G`):**
+- [x] **Phát hiện Working Copy:** Tự nhận diện repo SVN khi mở workspace (hỗ trợ multi-root workspace và nested folder).
+- [x] **Panel Source Control (`Ctrl+Shift+G`):**
   - Ô nhập Commit Message + shortcut `Ctrl+Enter` để commit.
   - Phân nhóm file: **`Conflicts`**, **`Staged Changes`**, **`Changes`**, **`Unversioned`**, **`Missing`**.
   - Cơ chế **Stage (`+`) / Unstage (`-`)** mô phỏng trải nghiệm Git:
     - File Unversioned (`?`) khi bấm `+` sẽ tự `svn add` và vào `Staged Changes`.
     - File đã theo dõi được quản lý danh sách stage trong extension state; khi Commit chỉ truyền danh sách file đang staged vào `svn commit` (hỗ trợ tùy chọn commit tất cả nếu chưa stage file nào).
-- [ ] **Diff & Trình soạn thảo:**
+- [x] **Diff & Trình soạn thảo:**
   - Click file mở Diff View (`svn-base://` so với file working copy).
   - `QuickDiffProvider` hiển thị vạch thêm/sửa/xóa ở gutter editor.
   - `FileDecorationProvider` gắn badge (`M`, `A`, `D`, `U`, `C`) và màu sắc lên Explorer + Tab.
-- [ ] **Các lệnh cốt lõi:** `Commit`, `Update`, `Revert` (có hộp thoại xác nhận), `Add`, `Delete`, `Cleanup`, `Refresh`.
-- [ ] **Bộ nút mở nhanh TortoiseSVN (`TortoiseLauncher`):**
+- [x] **Các lệnh cốt lõi:** `Commit`, `Update`, `Revert` (có hộp thoại xác nhận), `Add`, `Delete`, `Cleanup`, `Refresh`.
+- [x] **Bộ nút mở nhanh TortoiseSVN (`TortoiseLauncher`):**
   - Nút trên thanh tiêu đề Source Control (`scm/title`), menu ngữ cảnh file (`scm/resourceState/context` & `explorer/context`):
     - **TortoiseSVN: Commit** — truyền sẵn nội dung đang có trong ô input vào `/logmsgfile` (UTF-8) cùng danh sách file đang chọn/stage (hỗ trợ `/pathfile` khi danh sách dài).
     - **TortoiseSVN: Update**, **Show Log**, **Repo-Browser**, **Diff**, **Resolve / Merge**.
