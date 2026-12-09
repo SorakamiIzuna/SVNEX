@@ -99,6 +99,7 @@ src/
   - `QuickDiffProvider` hiển thị vạch thêm/sửa/xóa ở gutter editor.
   - `FileDecorationProvider` gắn badge (`M`, `A`, `D`, `U`, `C`) và màu sắc lên Explorer + Tab.
 - [x] **Các lệnh cốt lõi:** `Commit`, `Update`, `Revert` (có hộp thoại xác nhận), `Add`, `Delete`, `Cleanup`, `Refresh`.
+- [x] **Hỗ trợ `.svnignore` cục bộ:** Đọc rule kiểu `.gitignore` từ `<wcRoot>/.svnignore` để lọc nhóm `Unversioned`, kèm lệnh `Add to .svnignore` và `Open / Create .svnignore`.
 - [x] **Bộ nút mở nhanh TortoiseSVN (`TortoiseLauncher`):**
   - Nút trên thanh tiêu đề Source Control (`scm/title`), menu ngữ cảnh file (`scm/resourceState/context` & `explorer/context`):
     - **TortoiseSVN: Commit** — truyền sẵn nội dung đang có trong ô input vào `/logmsgfile` (UTF-8) cùng danh sách file đang chọn/stage (hỗ trợ `/pathfile` khi danh sách dài).

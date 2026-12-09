@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RepositoryModel, extractBranchLabel } from '../src/scm/repositoryModel';
+import { SvnIgnoreMatcher } from '../src/scm/svnIgnore';
 import type { SvnStatusEntry } from '../src/svn/types';
 
 function makeEntry(
@@ -120,5 +121,27 @@ describe('RepositoryModel', () => {
       kind: 'blocked-conflicts',
       conflictCount: 1,
     });
+  });
+
+  it('filters only unversioned entries matching .svnignore and never hides tracked changes', () => {
+    const model = new RepositoryModel(wcRoot, { platform: 'win32' });
+    model.setIgnoreMatcher(new SvnIgnoreMatcher('.git/\n*.log\nsrc/tracked.ts\n', 'win32'));
+
+    model.updateEntries([
+      makeEntry('.git', 'unversioned'),
+      makeEntry('build.log', 'unversioned'),
+      makeEntry('keep.ts', 'unversioned'),
+      makeEntry('src/tracked.ts', 'modified'),
+    ]);
+
+    const grouped = model.classifyEntries();
+    expect(grouped.ignored.map((e) => e.relativePath)).toEqual(['.git', 'build.log']);
+    expect(grouped.unversioned.map((e) => e.relativePath)).toEqual(['keep.ts']);
+    expect(grouped.changes.map((e) => e.relativePath)).toEqual(['src/tracked.ts']);
+    expect(model.getVisibleEntries().map((e) => e.relativePath)).toEqual([
+      'src/tracked.ts',
+      'keep.ts',
+    ]);
+    expect(model.getTotalVisibleCount()).toBe(2);
   });
 });

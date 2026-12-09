@@ -342,7 +342,7 @@ export class SvnRepositoryManager implements vscode.Disposable {
   }
 
   private syncGlobalDecorations(): void {
-    const merged = this.getRepositories().flatMap((repo) => [...repo.getAllEntries()]);
+    const merged = this.getRepositories().flatMap((repo) => repo.getVisibleEntries());
     this.decorationProvider.updateFromRepositories(merged);
   }
 

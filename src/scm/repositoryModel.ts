@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import type { SvnInfoResult, SvnItemStatus, SvnStatusEntry } from '../svn/types';
+import { SvnIgnoreMatcher } from './svnIgnore';
 
 export interface NormalizedSvnEntry extends SvnStatusEntry {
   /** Absolute filesystem path resolved from `wcRoot`. */
@@ -16,6 +17,7 @@ export interface ClassifiedSvnEntries {
   changes: NormalizedSvnEntry[];
   unversioned: NormalizedSvnEntry[];
   missing: NormalizedSvnEntry[];
+  ignored: NormalizedSvnEntry[];
 }
 
 export type SmartCommitMode = 'prompt' | 'all' | 'off';
@@ -83,6 +85,7 @@ export class RepositoryModel {
   private readonly stagedKeys = new Set<string>();
   private entries: NormalizedSvnEntry[] = [];
   private info: SvnInfoResult | null = null;
+  private ignoreMatcher: SvnIgnoreMatcher = SvnIgnoreMatcher.empty();
 
   constructor(
     wcRoot: string,
@@ -113,6 +116,10 @@ export class RepositoryModel {
 
   getBranchLabel(): string {
     return extractBranchLabel(this.info);
+  }
+
+  setIgnoreMatcher(matcher: SvnIgnoreMatcher): void {
+    this.ignoreMatcher = matcher;
   }
 
   updateEntries(rawEntries: SvnStatusEntry[]): void {
@@ -172,6 +179,7 @@ export class RepositoryModel {
       changes: [],
       unversioned: [],
       missing: [],
+      ignored: [],
     };
 
     for (const entry of this.entries) {
@@ -181,7 +189,11 @@ export class RepositoryModel {
       }
 
       if (entry.itemStatus === 'unversioned') {
-        result.unversioned.push(entry);
+        if (this.ignoreMatcher.isIgnored(entry.relativePath)) {
+          result.ignored.push(entry);
+        } else {
+          result.unversioned.push(entry);
+        }
         continue;
       }
 
@@ -204,6 +216,17 @@ export class RepositoryModel {
 
   getAllEntries(): readonly NormalizedSvnEntry[] {
     return this.entries;
+  }
+
+  getVisibleEntries(): NormalizedSvnEntry[] {
+    const grouped = this.classifyEntries();
+    return [
+      ...grouped.conflicts,
+      ...grouped.staged,
+      ...grouped.changes,
+      ...grouped.unversioned,
+      ...grouped.missing,
+    ];
   }
 
   findEntryByPath(fsPath: string): NormalizedSvnEntry | undefined {

@@ -1,7 +1,13 @@
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { SvnRepositoryManager } from '../scm/repositoryManager';
 import type { SmartCommitMode } from '../scm/repositoryModel';
+import {
+  SVN_IGNORE_FILENAME,
+  appendToSvnIgnoreFile,
+  formatSvnIgnorePattern,
+} from '../scm/svnIgnore';
 import { SvnRepository } from '../scm/svnRepository';
 import type { TortoiseCommand, TortoiseLauncher } from '../svn/tortoiseLauncher';
 import { SvnCommandError } from '../svn/types';
@@ -277,6 +283,59 @@ export function registerScmCommands(
     } catch (error) {
       await handleCommandError(error, repo, output);
     }
+  });
+
+  register('svnex.addToSvnIgnore', async (firstArg?: unknown, ...restArgs: unknown[]) => {
+    const uris = extractResourceUris(firstArg, restArgs);
+    if (uris.length === 0) {
+      return;
+    }
+
+    const grouped = groupUrisByRepository(manager, uris);
+    for (const [repo, paths] of grouped.entries()) {
+      try {
+        const patterns = await Promise.all(
+          paths.map((targetPath) => formatSvnIgnorePattern(repo.wcRoot, targetPath)),
+        );
+        const result = await appendToSvnIgnoreFile(repo.wcRoot, patterns);
+        await repo.reloadSvnIgnore();
+
+        const summary =
+          result.added.length > 0
+            ? `Added ${result.added.length} pattern(s) to .svnignore.`
+            : 'Selected pattern(s) already exist in .svnignore.';
+        const action = await vscode.window.showInformationMessage(summary, 'Open .svnignore');
+        if (action === 'Open .svnignore') {
+          const doc = await vscode.workspace.openTextDocument(result.filePath);
+          await vscode.window.showTextDocument(doc);
+        }
+      } catch (error) {
+        await handleCommandError(error, repo, output);
+      }
+    }
+  });
+
+  register('svnex.openSvnIgnore', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    const ignoreFilePath = path.join(repo.wcRoot, SVN_IGNORE_FILENAME);
+    try {
+      await fs.access(ignoreFilePath);
+    } catch {
+      await fs.writeFile(
+        ignoreFilePath,
+        '# Local SVN ignore patterns (gitignore syntax, used by SVNEX)\n',
+        'utf8',
+      );
+      await repo.reloadSvnIgnore();
+    }
+
+    const doc = await vscode.workspace.openTextDocument(ignoreFilePath);
+    await vscode.window.showTextDocument(doc);
   });
 
   register('svnex.add', async (firstArg?: unknown, ...restArgs: unknown[]) => {

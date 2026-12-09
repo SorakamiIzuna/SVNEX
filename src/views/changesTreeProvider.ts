@@ -4,7 +4,8 @@ import type { SvnRepositoryManager } from '../scm/repositoryManager';
 import type { NormalizedSvnEntry } from '../scm/repositoryModel';
 import type { SvnRepository } from '../scm/svnRepository';
 
-export type SvnGroupKind = 'conflicts' | 'staged' | 'changes' | 'unversioned' | 'missing';
+export type SvnGroupKind =
+  'conflicts' | 'staged' | 'changes' | 'unversioned' | 'missing' | 'ignored';
 
 export interface SvnRepoNode {
   kind: 'repo';
@@ -35,6 +36,7 @@ const GROUP_LABELS: Record<SvnGroupKind, string> = {
   changes: 'Changes',
   unversioned: 'Unversioned',
   missing: 'Missing',
+  ignored: 'Ignored (.svnignore)',
 };
 
 /**
@@ -152,7 +154,11 @@ export class ChangesTreeProvider
     item.tooltip = `${element.entry.relativePath} (${element.entry.itemStatus})`;
     item.contextValue = `svnState:${element.groupKind}`;
 
-    if (element.groupKind === 'unversioned' || element.groupKind === 'conflicts') {
+    if (
+      element.groupKind === 'unversioned' ||
+      element.groupKind === 'conflicts' ||
+      element.groupKind === 'ignored'
+    ) {
       item.command = {
         command: 'vscode.open',
         title: 'Open File',
@@ -200,7 +206,13 @@ export class ChangesTreeProvider
 
   private buildGroupNodes(repo: SvnRepository): SvnGroupNode[] {
     const grouped = repo.getGroupedSnapshot();
-    const order: SvnGroupKind[] = ['conflicts', 'staged', 'changes', 'unversioned', 'missing'];
+    const showIgnored = vscode.workspace
+      .getConfiguration('svnex')
+      .get<boolean>('showIgnoredFiles', false);
+
+    const order: SvnGroupKind[] = showIgnored
+      ? ['conflicts', 'staged', 'changes', 'unversioned', 'missing', 'ignored']
+      : ['conflicts', 'staged', 'changes', 'unversioned', 'missing'];
     const nodes: SvnGroupNode[] = [];
 
     for (const groupKind of order) {

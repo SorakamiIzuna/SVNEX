@@ -160,6 +160,17 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "svnex.addToSvnIgnore",
+        "title": "Add to .svnignore",
+        "category": "SVN",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "svnex.openSvnIgnore",
+        "title": "Open / Create .svnignore",
+        "category": "SVN"
+      },
+      {
         "command": "svnex.tortoiseQuickMenu",
         "title": "Quick Actions...",
         "category": "TortoiseSVN",
@@ -254,6 +265,11 @@
           "command": "svnex.revertAll",
           "when": "view == svnex.changesView && svnex.hasRepositories",
           "group": "2_changes@1"
+        },
+        {
+          "command": "svnex.openSvnIgnore",
+          "when": "view == svnex.changesView && svnex.hasRepositories",
+          "group": "2_changes@2"
         },
         {
           "command": "svnex.cleanup",
@@ -371,6 +387,11 @@
           "command": "svnex.delete",
           "when": "view == svnex.changesView && viewItem =~ /^svnState:(changes|staged|missing)$/",
           "group": "2_modify@3"
+        },
+        {
+          "command": "svnex.addToSvnIgnore",
+          "when": "view == svnex.changesView && viewItem == svnState:unversioned",
+          "group": "2_modify@4"
         },
         {
           "command": "svnex.tortoiseCommit",
@@ -544,6 +565,11 @@
           "group": "2_modify@3"
         },
         {
+          "command": "svnex.addToSvnIgnore",
+          "when": "scmProvider == svnex && scmResourceGroup == unversioned",
+          "group": "2_modify@4"
+        },
+        {
           "command": "svnex.tortoiseCommit",
           "when": "scmProvider == svnex",
           "group": "4_tortoise@1"
@@ -594,6 +620,10 @@
         {
           "command": "svnex.tortoiseResolve",
           "group": "2_repo@3"
+        },
+        {
+          "command": "svnex.addToSvnIgnore",
+          "group": "3_ignore@1"
         }
       ]
     },
@@ -604,6 +634,16 @@
           "type": "boolean",
           "default": false,
           "description": "Also register SVN working copies inside the built-in Source Control (Ctrl+Shift+G) panel alongside Git (enables gutter QuickDiff bars)."
+        },
+        "svnex.useSvnIgnoreFile": {
+          "type": "boolean",
+          "default": true,
+          "description": "Read gitignore-compatible rules from a root .svnignore file to filter Unversioned items."
+        },
+        "svnex.showIgnoredFiles": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show files hidden by .svnignore in a separate 'Ignored (.svnignore)' group."
         },
         "svnex.svnPath": {
           "type": "string",

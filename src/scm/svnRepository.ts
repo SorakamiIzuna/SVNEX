@@ -11,6 +11,7 @@ import type {
   SmartCommitMode,
 } from './repositoryModel';
 import { RepositoryModel } from './repositoryModel';
+import { SVN_IGNORE_FILENAME, SvnIgnoreMatcher, loadSvnIgnoreMatcher } from './svnIgnore';
 
 const STAGED_STATE_KEY_PREFIX = 'svnex.stagedPaths:';
 const REFRESH_DEBOUNCE_MS = 800;
@@ -104,6 +105,18 @@ function shouldIgnoreWatchedPath(fsPath: string, wcRoot: string): boolean {
   }
   const segments = relative.split(/[\\/]/);
   return segments.some((segment) => IGNORED_WATCH_SEGMENTS.has(segment));
+}
+
+function isRootSvnIgnoreFile(fsPath: string, wcRoot: string): boolean {
+  const target = path.resolve(fsPath);
+  const expected = path.resolve(wcRoot, SVN_IGNORE_FILENAME);
+  return process.platform === 'win32'
+    ? target.toLowerCase() === expected.toLowerCase()
+    : target === expected;
+}
+
+function isUseSvnIgnoreEnabled(): boolean {
+  return vscode.workspace.getConfiguration('svnex').get<boolean>('useSvnIgnoreFile', true);
 }
 
 function isPathWithinRoot(fsPath: string, wcRoot: string): boolean {
@@ -283,7 +296,18 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     );
 
     const scheduleIfRelevant = (uri: vscode.Uri) => {
-      if (uri.scheme !== 'file' || shouldIgnoreWatchedPath(uri.fsPath, this.wcRoot)) {
+      if (uri.scheme !== 'file') {
+        return;
+      }
+      if (isRootSvnIgnoreFile(uri.fsPath, this.wcRoot)) {
+        if (this.hasLoadedOnce) {
+          void this.reloadSvnIgnore();
+        } else {
+          this.scheduleRefresh();
+        }
+        return;
+      }
+      if (shouldIgnoreWatchedPath(uri.fsPath, this.wcRoot)) {
         return;
       }
       this.scheduleRefresh();
@@ -295,8 +319,27 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
       watcher.onDidCreate(scheduleIfRelevant),
       watcher.onDidDelete(scheduleIfRelevant),
       vscode.workspace.onDidSaveTextDocument((doc) => {
-        if (doc.uri.scheme === 'file' && isPathWithinRoot(doc.uri.fsPath, this.wcRoot)) {
+        if (doc.uri.scheme !== 'file' || !isPathWithinRoot(doc.uri.fsPath, this.wcRoot)) {
+          return;
+        }
+        if (isRootSvnIgnoreFile(doc.uri.fsPath, this.wcRoot)) {
+          if (this.hasLoadedOnce) {
+            void this.reloadSvnIgnore();
+          } else {
+            this.scheduleRefresh();
+          }
+          return;
+        }
+        if (!shouldIgnoreWatchedPath(doc.uri.fsPath, this.wcRoot)) {
           this.scheduleRefresh();
+        }
+      }),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (
+          e.affectsConfiguration('svnex.useSvnIgnoreFile') ||
+          e.affectsConfiguration('svnex.showIgnoredFiles')
+        ) {
+          void this.reloadSvnIgnore();
         }
       }),
     );
@@ -342,15 +385,19 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     this.onDidRefreshEmitter.fire();
 
     try {
-      // Query fast local `svn info` first so branch/revision appear immediately.
-      const infoResult = await this.runner
-        .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
-        .catch(() => null);
+      // Query fast local `svn info` and `.svnignore` first so branch/revision and ignore rules apply immediately.
+      const [infoResult, ignoreMatcher] = await Promise.all([
+        this.runner
+          .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
+          .catch(() => null),
+        this.loadActiveIgnoreMatcher(),
+      ]);
 
       if (this.disposed) {
         return;
       }
 
+      this.model.setIgnoreMatcher(ignoreMatcher);
       if (infoResult) {
         this.model.updateInfo(parseSingleSvnInfoXml(infoResult.stdout));
         this.syncUiState();
@@ -525,8 +572,29 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     return toSvnBaseUri(uri, this.wcRoot);
   }
 
+  private async loadActiveIgnoreMatcher(): Promise<SvnIgnoreMatcher> {
+    if (!isUseSvnIgnoreEnabled()) {
+      return SvnIgnoreMatcher.empty();
+    }
+    return loadSvnIgnoreMatcher(this.wcRoot);
+  }
+
+  async reloadSvnIgnore(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    const matcher = await this.loadActiveIgnoreMatcher();
+    this.model.setIgnoreMatcher(matcher);
+    this.syncUiState();
+    this.onDidRefreshEmitter.fire();
+  }
+
   getAllEntries(): readonly NormalizedSvnEntry[] {
     return this.model.getAllEntries();
+  }
+
+  getVisibleEntries(): NormalizedSvnEntry[] {
+    return this.model.getVisibleEntries();
   }
 
   getStagedPaths(): string[] {
