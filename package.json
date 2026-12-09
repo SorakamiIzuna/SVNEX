@@ -369,6 +369,12 @@
         "icon": "$(key)"
       },
       {
+        "command": "svnex.selectGeminiModel",
+        "title": "Select Gemini Model...",
+        "category": "SVNEX AI",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "svnex.clearGeminiApiKey",
         "title": "Clear Gemini API Key",
         "category": "SVNEX AI",
@@ -515,9 +521,14 @@
           "group": "7_ai@1"
         },
         {
-          "command": "svnex.clearGeminiApiKey",
+          "command": "svnex.selectGeminiModel",
           "when": "view == svnex.mainView",
           "group": "7_ai@2"
+        },
+        {
+          "command": "svnex.clearGeminiApiKey",
+          "when": "view == svnex.mainView",
+          "group": "7_ai@3"
         },
         {
           "command": "svnex.clearSvnCredentials",
@@ -771,9 +782,14 @@
           "group": "7_ai@1"
         },
         {
-          "command": "svnex.clearGeminiApiKey",
+          "command": "svnex.selectGeminiModel",
           "when": "scmProvider == svnex",
           "group": "7_ai@2"
+        },
+        {
+          "command": "svnex.clearGeminiApiKey",
+          "when": "scmProvider == svnex",
+          "group": "7_ai@3"
         },
         {
           "command": "svnex.showOutput",
@@ -1038,14 +1054,18 @@
         },
         "svnex.ai.geminiModel": {
           "type": "string",
-          "default": "gemini-2.5-flash",
+          "default": "gemini-3.5-flash-lite",
           "examples": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-pro",
-            "gemini-3-flash-preview"
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-flash-latest",
+            "gemini-flash-lite-latest",
+            "gemini-4-argon",
+            "gemini-4-carbon",
+            "gemini-4-hydrogen",
+            "gemini-4-neon"
           ],
-          "description": "Gemini model ID used to generate commit messages (e.g. gemini-2.5-flash, gemini-2.5-flash-lite, gemini-2.5-pro)."
+          "description": "Gemini model ID used to generate commit messages (e.g. gemini-3.5-flash-lite, gemini-3.8-flash, gemini-flash-latest)."
         },
         "svnex.ai.commitLanguage": {
           "type": "string",

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_GEMINI_MODEL,
   GEMINI_API_KEY_SECRET,
   GeminiProvider,
   type SecretStoreLike,
@@ -79,24 +80,38 @@ describe('GeminiProvider', () => {
     });
   });
 
-  it('calls @google/genai client with thinkingBudget 0 for gemini-2.5-flash and omits it for pro', async () => {
+  it('uses gemini-3.5-flash-lite as default and sets thinkingBudget 0 only for legacy 2.5-flash', async () => {
     const generateContent = vi.fn().mockResolvedValue({ text: 'feat: add login check' });
     const provider = new GeminiProvider(
       createMemorySecrets({ [GEMINI_API_KEY_SECRET]: 'key-ok' }),
-      () => 'gemini-2.5-flash',
+      () => DEFAULT_GEMINI_MODEL,
       () => ({ models: { generateContent } }),
     );
     const { token } = createManualToken();
 
-    const flashResult = await provider.generateCommitMessage({
+    const defaultResult = await provider.generateCommitMessage({
       systemInstruction: 'sys',
       userPrompt: 'user',
       token,
     });
-    expect(flashResult).toEqual({
+    expect(defaultResult).toEqual({
       message: 'feat: add login check',
       provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+    });
+    const defaultCallArg = generateContent.mock.calls[0]![0] as {
+      model: string;
+      config?: Record<string, unknown>;
+    };
+    expect(defaultCallArg.model).toBe('gemini-3.5-flash-lite');
+    expect(defaultCallArg.config?.thinkingConfig).toBeUndefined();
+    expect(defaultCallArg.config?.maxOutputTokens).toBe(2048);
+
+    await provider.generateCommitMessage({
+      systemInstruction: 'sys',
+      userPrompt: 'user',
       model: 'gemini-2.5-flash',
+      token,
     });
     expect(generateContent).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -107,18 +122,46 @@ describe('GeminiProvider', () => {
         }),
       }),
     );
+  });
 
-    await provider.generateCommitMessage({
-      systemInstruction: 'sys',
-      userPrompt: 'user',
-      model: 'gemini-2.5-pro',
-      token,
-    });
-    const proCallArg = generateContent.mock.calls[1]![0] as {
-      config?: Record<string, unknown>;
-    };
-    expect(proCallArg.config?.thinkingConfig).toBeUndefined();
-    expect(proCallArg.config?.maxOutputTokens).toBe(2048);
+  it('lists generateContent Gemini models from API and falls back to curated list without key', async () => {
+    const noKeyProvider = new GeminiProvider(createMemorySecrets());
+    const fallback = await noKeyProvider.listAvailableModels();
+    expect(fallback.fromApi).toBe(false);
+    expect(fallback.models.some((m) => m.id === 'gemini-3.5-flash-lite')).toBe(true);
+
+    const liveProvider = new GeminiProvider(
+      createMemorySecrets({ [GEMINI_API_KEY_SECRET]: 'key-ok' }),
+      () => DEFAULT_GEMINI_MODEL,
+      () => ({
+        models: {
+          generateContent: vi.fn(),
+          list: async () => ({
+            async *[Symbol.asyncIterator]() {
+              yield {
+                name: 'models/gemini-3.5-flash-lite',
+                displayName: 'Gemini 3.5 Flash-Lite',
+                supportedActions: ['generateContent'],
+              };
+              yield {
+                name: 'models/gemini-embedding-001',
+                displayName: 'Embedding',
+                supportedActions: ['embedContent'],
+              };
+              yield {
+                name: 'models/gemini-3.8-flash',
+                displayName: 'Gemini 3.8 Flash',
+                supportedActions: ['generateContent'],
+              };
+            },
+          }),
+        },
+      }),
+    );
+
+    const live = await liveProvider.listAvailableModels();
+    expect(live.fromApi).toBe(true);
+    expect(live.models.map((m) => m.id)).toEqual(['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
   });
 
   it('propagates cancellation via AbortSignal', async () => {

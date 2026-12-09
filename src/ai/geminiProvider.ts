@@ -6,12 +6,63 @@ import {
 } from './types';
 
 export const GEMINI_API_KEY_SECRET = 'svnex.geminiApiKey';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+export interface GeminiModelOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export const CURATED_GEMINI_MODELS: readonly GeminiModelOption[] = [
+  {
+    id: 'gemini-3.5-flash-lite',
+    label: 'gemini-3.5-flash-lite',
+    description: 'Recommended default — fast, low-cost, available to all keys',
+  },
+  {
+    id: 'gemini-3.8-flash',
+    label: 'gemini-3.8-flash',
+    description: 'Fast balanced Gemini 3 Flash model',
+  },
+  {
+    id: 'gemini-flash-latest',
+    label: 'gemini-flash-latest',
+    description: 'Alias pointing to the latest stable Flash model',
+  },
+  {
+    id: 'gemini-flash-lite-latest',
+    label: 'gemini-flash-lite-latest',
+    description: 'Alias pointing to the latest Flash-Lite model',
+  },
+  {
+    id: 'gemini-4-argon',
+    label: 'gemini-4-argon',
+    description: 'Gemini 4 fast tier',
+  },
+  {
+    id: 'gemini-4-carbon',
+    label: 'gemini-4-carbon',
+    description: 'Gemini 4 balanced tier',
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'gemini-4-hydrogen',
+    description: 'Gemini 4 flagship reasoning tier',
+  },
+];
 
 export interface SecretStoreLike {
   get(key: string): Thenable<string | undefined> | Promise<string | undefined>;
   store(key: string, value: string): Thenable<void> | Promise<void>;
   delete(key: string): Thenable<void> | Promise<void>;
+}
+
+export interface GeminiListedModel {
+  name?: string;
+  displayName?: string;
+  description?: string;
+  supportedActions?: string[];
 }
 
 export interface GeminiClientLike {
@@ -27,6 +78,9 @@ export interface GeminiClientLike {
         thinkingConfig?: { thinkingBudget?: number };
       };
     }): Promise<{ text?: string }>;
+    list?: (params?: {
+      config?: { pageSize?: number };
+    }) => Promise<AsyncIterable<GeminiListedModel>>;
   };
 }
 
@@ -104,7 +158,7 @@ export function classifyGeminiError(error: unknown): AiGenerationError {
 
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit|too many requests/i.test(message)) {
     return new AiGenerationError(
-      'Gemini API quota or rate limit exceeded. Wait briefly, check billing, or switch to a lighter model (e.g. gemini-2.5-flash-lite).',
+      'Gemini API quota or rate limit exceeded. Wait briefly, check billing, or switch to a lighter model (e.g. gemini-3.5-flash-lite).',
       {
         code: 'QUOTA_EXCEEDED',
         provider: 'gemini',
@@ -194,6 +248,72 @@ export class GeminiProvider implements AiProvider {
     return this.hasApiKey();
   }
 
+  /**
+   * Queries `models.list` with the configured API key to return live text-generation Gemini models,
+   * falling back to `CURATED_GEMINI_MODELS` when offline or unauthenticated.
+   */
+  async listAvailableModels(): Promise<{ models: GeminiModelOption[]; fromApi: boolean }> {
+    const apiKey = await this.getApiKey();
+    if (!apiKey) {
+      return { models: [...CURATED_GEMINI_MODELS], fromApi: false };
+    }
+
+    try {
+      const client = await this.clientFactory(apiKey);
+      if (typeof client.models.list !== 'function') {
+        return { models: [...CURATED_GEMINI_MODELS], fromApi: false };
+      }
+
+      const pager = await client.models.list({ config: { pageSize: 100 } });
+      const collected: GeminiModelOption[] = [];
+      const seen = new Set<string>();
+
+      for await (const rawModel of pager) {
+        const rawName = rawModel.name?.trim();
+        if (!rawName) {
+          continue;
+        }
+        const id = rawName.replace(/^models\//i, '');
+        if (!/^gemini/i.test(id)) {
+          continue;
+        }
+        if (/(?:embedding|imagen|veo|tts|transcribe|robotics|image|lyria|audio)/i.test(id)) {
+          continue;
+        }
+        if (
+          Array.isArray(rawModel.supportedActions) &&
+          rawModel.supportedActions.length > 0 &&
+          !rawModel.supportedActions.includes('generateContent')
+        ) {
+          continue;
+        }
+        if (seen.has(id)) {
+          continue;
+        }
+        seen.add(id);
+        collected.push({
+          id,
+          label: id,
+          description:
+            rawModel.displayName && rawModel.displayName !== id ? rawModel.displayName : undefined,
+        });
+      }
+
+      if (collected.length === 0) {
+        return { models: [...CURATED_GEMINI_MODELS], fromApi: false };
+      }
+
+      collected.sort((a, b) => {
+        if (a.id === DEFAULT_GEMINI_MODEL) return -1;
+        if (b.id === DEFAULT_GEMINI_MODEL) return 1;
+        return b.id.localeCompare(a.id);
+      });
+      return { models: collected, fromApi: true };
+    } catch {
+      return { models: [...CURATED_GEMINI_MODELS], fromApi: false };
+    }
+  }
+
   async generateCommitMessage(request: AiGenerateRequest): Promise<AiGenerateResult> {
     if (request.token.isCancellationRequested) {
       throw new AiGenerationError('Commit message generation was cancelled.', {
@@ -221,16 +341,16 @@ export class GeminiProvider implements AiProvider {
 
     try {
       const client = await this.clientFactory(apiKey);
-      const isFlash25 = /^gemini-2\.5-flash/i.test(model);
+      const isLegacyFlash25 = /^(?:models\/)?gemini-2\.5-flash/i.test(model);
       const response = await client.models.generateContent({
         model,
         contents: request.userPrompt,
         config: {
           systemInstruction: request.systemInstruction,
           temperature: 0.2,
-          maxOutputTokens: isFlash25 ? 1024 : 2048,
+          maxOutputTokens: isLegacyFlash25 ? 1024 : 2048,
           abortSignal: controller.signal,
-          ...(isFlash25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+          ...(isLegacyFlash25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
         },
       });
 

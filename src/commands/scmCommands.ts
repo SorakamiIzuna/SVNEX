@@ -401,10 +401,18 @@ export function registerScmCommands(
       if (error.code === 'QUOTA_EXCEEDED') {
         const action = await vscode.window.showWarningMessage(
           error.message,
+          'Select Model',
           'Open AI Settings',
           'Set Gemini API Key',
         );
-        if (action === 'Open AI Settings') {
+        if (action === 'Select Model') {
+          const nextModel = await vscode.commands.executeCommand<string | undefined>(
+            'svnex.selectGeminiModel',
+          );
+          if (nextModel) {
+            await vscode.commands.executeCommand('svnex.generateCommitMessage', repo);
+          }
+        } else if (action === 'Open AI Settings') {
           await vscode.commands.executeCommand(
             'workbench.action.openSettings',
             'svnex.ai.geminiModel',
@@ -415,8 +423,19 @@ export function registerScmCommands(
         return;
       }
       if (error.code === 'MODEL_NOT_FOUND') {
-        const action = await vscode.window.showErrorMessage(error.message, 'Open AI Settings');
-        if (action === 'Open AI Settings') {
+        const action = await vscode.window.showErrorMessage(
+          error.message,
+          'Select Model',
+          'Open AI Settings',
+        );
+        if (action === 'Select Model') {
+          const nextModel = await vscode.commands.executeCommand<string | undefined>(
+            'svnex.selectGeminiModel',
+          );
+          if (nextModel) {
+            await vscode.commands.executeCommand('svnex.generateCommitMessage', repo);
+          }
+        } else if (action === 'Open AI Settings') {
           await vscode.commands.executeCommand(
             'workbench.action.openSettings',
             'svnex.ai.geminiModel',
@@ -1707,6 +1726,64 @@ export function registerScmCommands(
   register('svnex.clearGeminiApiKey', async () => {
     await services.geminiProvider.clearApiKey();
     void vscode.window.showInformationMessage('SVNEX: Gemini API Key cleared from SecretStorage.');
+  });
+
+  register('svnex.selectGeminiModel', async (): Promise<string | undefined> => {
+    const cfg = vscode.workspace.getConfiguration('svnex.ai');
+    const currentModel = cfg.get<string>('geminiModel', 'gemini-3.5-flash-lite').trim();
+
+    const { models, fromApi } = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Window,
+        title: 'SVNEX: Loading available Gemini models...',
+      },
+      () => services.geminiProvider.listAvailableModels(),
+    );
+
+    type ModelPickItem = vscode.QuickPickItem & { modelId?: string; isCustom?: boolean };
+    const items: ModelPickItem[] = models.map((m) => ({
+      label: m.id === currentModel ? `$(check) ${m.label}` : m.label,
+      description:
+        m.id === currentModel
+          ? `${m.description ? `${m.description} · ` : ''}(current)`
+          : m.description,
+      modelId: m.id,
+    }));
+
+    items.push({
+      label: '$(edit) Enter custom Gemini model ID...',
+      description: `Current: ${currentModel}`,
+      isCustom: true,
+    });
+
+    const picked = await vscode.window.showQuickPick(items, {
+      title: fromApi ? 'Select Gemini Model (Live from API Key)' : 'Select Gemini Model',
+      placeHolder: `Current model: ${currentModel}`,
+    });
+
+    if (!picked) {
+      return undefined;
+    }
+
+    let nextModel = picked.modelId;
+    if (picked.isCustom) {
+      const entered = await vscode.window.showInputBox({
+        title: 'SVNEX: Custom Gemini Model ID',
+        prompt: 'Enter the Gemini model ID (e.g. gemini-3.5-flash-lite, gemini-3.8-flash)',
+        value: currentModel,
+        ignoreFocusOut: true,
+        validateInput: (val) => (val.trim() ? null : 'Model ID is required'),
+      });
+      nextModel = entered?.trim();
+    }
+
+    if (!nextModel) {
+      return undefined;
+    }
+
+    await cfg.update('geminiModel', nextModel, vscode.ConfigurationTarget.Global);
+    void vscode.window.showInformationMessage(`SVNEX: Gemini model set to "${nextModel}".`);
+    return nextModel;
   });
 
   register('svnex.clearSvnCredentials', async () => {

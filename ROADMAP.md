@@ -114,7 +114,7 @@ src/
   - Bấm để tự sinh commit message điền thẳng vào ô nhập, có trạng thái loading và hỗ trợ hủy ngang (`CancellationToken`).
 - [x] **Tích hợp Gemini (`@google/genai`):**
   - Command thiết lập/xóa **Gemini API Key** lưu bảo mật trong `context.secrets` (`SecretStorage`).
-  - Settings: chọn Gemini model (mặc định nhanh/chi phí thấp như `gemini-2.5-flash`, cho phép chọn/nhập model khác), chọn ngôn ngữ commit (Tiếng Việt / Tiếng Anh), format (Conventional Commits `feat`, `fix`, `refactor`... hoặc plain summary), và `customInstructions`.
+  - Settings: chọn Gemini model (mặc định nhanh/chi phí thấp như `gemini-3.5-flash-lite`, cho phép chọn/nhập model khác), chọn ngôn ngữ commit (Tiếng Việt / Tiếng Anh), format (Conventional Commits `feat`, `fix`, `refactor`... hoặc plain summary), và `customInstructions`.
   - Xử lý thông minh khi thiếu key / sai key / hết quota / mất mạng (hiện thông báo kèm nút mở nhanh hộp thoại nhập key).
   - Optional fallback: tự thử `vscode.lm.selectChatModels()` nếu người dùng chưa cấu hình Gemini Key nhưng IDE đang chạy có sẵn model.
 - [x] **Tiền xử lý Diff (`DiffPreparer`):**
