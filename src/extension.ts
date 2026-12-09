@@ -90,9 +90,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const sidebarProvider = new SvnSidebarProvider(repositoryManager, context.workspaceState);
   const graphViewProvider = new GraphWebviewProvider(repositoryManager);
+
+  // Register sidebar webview providers immediately so UI views are never left blank
+  // even if an optional editor integration is unavailable on the current IDE host.
+  const sidebarViewRegistration = vscode.window.registerWebviewViewProvider(
+    SvnSidebarProvider.viewType,
+    sidebarProvider,
+    { webviewOptions: { retainContextWhenHidden: true } },
+  );
+  const graphViewRegistration = vscode.window.registerWebviewViewProvider(
+    GraphWebviewProvider.viewType,
+    graphViewProvider,
+    { webviewOptions: { retainContextWhenHidden: true } },
+  );
+
   const statusBarController = new StatusBarController(repositoryManager);
-  const blameController = new SvnBlameController(repositoryManager);
-  const timelineDisposable = registerSvnTimelineProvider(repositoryManager);
+  let blameController: SvnBlameController | undefined;
+  try {
+    blameController = new SvnBlameController(repositoryManager);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    output.appendLine(`[blame] BlameController initialization skipped: ${msg}`);
+  }
+  const timelineDisposable = registerSvnTimelineProvider(repositoryManager, output);
 
   registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
 
@@ -112,13 +132,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     graphViewProvider.focusSearch(),
   );
   const toggleBlameCmd = vscode.commands.registerCommand('svnex.toggleBlame', () =>
-    blameController.toggle(),
+    blameController?.toggle(),
   );
   const showBlameCommitCmd = vscode.commands.registerCommand('svnex.showBlameCommit', () =>
-    blameController.showCurrentLineCommit(),
+    blameController?.showCurrentLineCommit(),
   );
   const annotateFileCmd = vscode.commands.registerCommand('svnex.annotateFile', () =>
-    blameController.showCurrentLineCommit(),
+    blameController?.showCurrentLineCommit(),
   );
 
   const checkEnvironmentCmd = vscode.commands.registerCommand(
@@ -193,8 +213,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     repositoryManager,
     sidebarProvider,
     graphViewProvider,
+    sidebarViewRegistration,
+    graphViewRegistration,
     statusBarController,
-    blameController,
+    ...(blameController ? [blameController] : []),
     timelineDisposable,
     setListCmd,
     setTreeCmd,
@@ -204,12 +226,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     toggleBlameCmd,
     showBlameCommitCmd,
     annotateFileCmd,
-    vscode.window.registerWebviewViewProvider(SvnSidebarProvider.viewType, sidebarProvider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
-    vscode.window.registerWebviewViewProvider(GraphWebviewProvider.viewType, graphViewProvider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
     vscode.workspace.registerTextDocumentContentProvider(SVN_BASE_SCHEME, contentProvider),
     vscode.workspace.registerTextDocumentContentProvider(SVN_EMPTY_SCHEME, contentProvider),
     vscode.window.registerFileDecorationProvider(decorationProvider),

@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { toSvnRevisionUri } from '../scm/contentProvider';
 import type { SvnRepositoryManager } from '../scm/repositoryManager';
 import type { SvnRepository } from '../scm/svnRepository';
-import type { SvnLogPathChange } from '../svn/types';
+import type { LoggerLike, SvnLogPathChange } from '../svn/types';
 
 interface VscodeTimelineItemLike {
   timestamp: number;
@@ -75,6 +75,9 @@ function findMatchingPathChange(
  * supporting pagination, revision-vs-revision compare (`resourceUri`), and click-to-diff.
  */
 export class SvnTimelineProvider implements VscodeTimelineProviderLike, vscode.Disposable {
+  readonly id = 'svnex.timeline';
+  readonly label = 'SVN';
+
   private readonly onDidChangeTimelineEmitter = new vscode.EventEmitter<
     vscode.Uri | vscode.Uri[] | undefined
   >();
@@ -230,16 +233,14 @@ export class SvnTimelineProvider implements VscodeTimelineProviderLike, vscode.D
 
 /**
  * Registers the SVN `TimelineProvider` when running on a VS Code / Antigravity host
- * that exposes `vscode.workspace.registerTimelineProvider`.
+ * that exposes `vscode.workspace.registerTimelineProvider` without requiring a proposed API.
  */
-export function registerSvnTimelineProvider(manager: SvnRepositoryManager): vscode.Disposable {
+export function registerSvnTimelineProvider(
+  manager: SvnRepositoryManager,
+  logger?: LoggerLike,
+): vscode.Disposable {
   const workspaceApi = vscode.workspace as unknown as {
-    registerTimelineProvider?: (
-      id: string,
-      label: string,
-      scheme: string | readonly string[],
-      provider: VscodeTimelineProviderLike,
-    ) => vscode.Disposable;
+    registerTimelineProvider?: (...args: unknown[]) => vscode.Disposable;
   };
   const vscodeModule = vscode as unknown as {
     TimelineItem?: TimelineItemConstructor;
@@ -253,12 +254,15 @@ export function registerSvnTimelineProvider(manager: SvnRepositoryManager): vsco
   }
 
   const provider = new SvnTimelineProvider(manager, vscodeModule.TimelineItem);
-  const registration = workspaceApi.registerTimelineProvider(
-    'svnex.timeline',
-    'SVN',
-    'file',
-    provider,
-  );
-
-  return vscode.Disposable.from(registration, provider);
+  try {
+    const fn = workspaceApi.registerTimelineProvider;
+    const registration =
+      fn.length === 2 ? fn('file', provider) : fn('svnex.timeline', 'SVN', 'file', provider);
+    return vscode.Disposable.from(registration, provider);
+  } catch (error) {
+    provider.dispose();
+    const message = error instanceof Error ? error.message : String(error);
+    logger?.appendLine(`[timeline] TimelineProvider unavailable on this host: ${message}`);
+    return new vscode.Disposable(() => {});
+  }
 }
