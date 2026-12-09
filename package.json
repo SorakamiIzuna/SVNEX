@@ -4,7 +4,11 @@
   "description": "Modern Apache Subversion (SVN) Source Control sidebar & integration for VS Code and Antigravity IDE with Gemini AI commit generation and TortoiseSVN quick actions.",
   "version": "0.0.1",
   "publisher": "svnex",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SorakamiIzuna/SVNEX.git"
+  },
   "engines": {
     "vscode": "^1.107.0"
   },
