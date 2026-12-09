@@ -170,6 +170,8 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   readonly onDidRefresh = this.onDidRefreshEmitter.event;
   private readonly onDidStageChangeEmitter = new vscode.EventEmitter<void>();
   readonly onDidStageChange = this.onDidStageChangeEmitter.event;
+  private readonly onDidCommitOrUpdateEmitter = new vscode.EventEmitter<void>();
+  readonly onDidCommitOrUpdate = this.onDidCommitOrUpdateEmitter.event;
   private readonly onDidChangeCommitMessageEmitter = new vscode.EventEmitter<string>();
   readonly onDidChangeCommitMessage = this.onDidChangeCommitMessageEmitter.event;
 
@@ -209,6 +211,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     this.disposables.push(
       this.onDidRefreshEmitter,
       this.onDidStageChangeEmitter,
+      this.onDidCommitOrUpdateEmitter,
       this.onDidChangeCommitMessageEmitter,
     );
   }
@@ -953,6 +956,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     );
     this.setCommitMessage('');
     await this.refreshTargeted(targets, true);
+    this.onDidCommitOrUpdateEmitter.fire();
   }
 
   async update(token?: vscode.CancellationToken): Promise<string> {
@@ -966,6 +970,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
       this.wcRoot,
     );
     await this.refresh();
+    this.onDidCommitOrUpdateEmitter.fire();
     return result.stdout.trim();
   }
 

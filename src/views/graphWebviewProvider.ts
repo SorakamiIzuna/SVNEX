@@ -39,7 +39,7 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
   static readonly viewType = 'svnex.graphView';
 
   private view: vscode.WebviewView | undefined;
-  private activeRepoSub: vscode.Disposable | undefined;
+  private repoSubs: vscode.Disposable[] = [];
   private readonly disposables: vscode.Disposable[] = [];
 
   private readonly cacheByRoot = new Map<
@@ -48,6 +48,7 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
       entries: SvnLogEntry[];
       hasMore: boolean;
       lastWcRevision?: number;
+      stale?: boolean;
       error?: string;
     }
   >();
@@ -59,37 +60,54 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
   constructor(private readonly manager: SvnRepositoryManager) {
     this.disposables.push(
       manager.onDidChangeRepositories(() => {
-        this.bindActiveRepo();
+        this.bindRepoListeners();
         void this.ensureLoadedIfVisible(false);
         this.postState();
       }),
       manager.onDidChangeActiveRepository(() => {
         this.expandedRevision = undefined;
-        this.bindActiveRepo();
+        this.bindRepoListeners();
         void this.ensureLoadedIfVisible(false);
         this.postState();
       }),
     );
-    this.bindActiveRepo();
+    this.bindRepoListeners();
   }
 
-  private bindActiveRepo(): void {
-    this.activeRepoSub?.dispose();
-    const active = this.manager.getActiveRepository();
-    if (!active) {
-      this.activeRepoSub = undefined;
-      return;
+  private bindRepoListeners(): void {
+    for (const sub of this.repoSubs) {
+      sub.dispose();
     }
+    this.repoSubs = [];
 
-    this.activeRepoSub = active.onDidRefresh(() => {
-      const cached = this.cacheByRoot.get(active.wcRoot);
-      const rev = active.getRevision();
-      if (cached && rev !== undefined && cached.lastWcRevision !== rev) {
-        cached.lastWcRevision = rev;
-        void this.ensureLoadedIfVisible(true);
-      }
-      this.postState();
-    });
+    for (const repo of this.manager.getRepositories()) {
+      this.repoSubs.push(
+        repo.onDidCommitOrUpdate(() => {
+          const cached = this.cacheByRoot.get(repo.wcRoot);
+          const isCurrentActive = this.manager.getActiveRepository()?.wcRoot === repo.wcRoot;
+          if (isCurrentActive && this.view?.visible) {
+            if (this.loadingRoot !== repo.wcRoot) {
+              void this.fetchLog(repo, false);
+            }
+          } else if (cached) {
+            cached.stale = true;
+          }
+        }),
+        repo.onDidRefresh(() => {
+          if (this.manager.getActiveRepository()?.wcRoot !== repo.wcRoot) {
+            return;
+          }
+          const cached = this.cacheByRoot.get(repo.wcRoot);
+          const rev = repo.getRevision();
+          if (cached && rev !== undefined && cached.lastWcRevision !== rev) {
+            cached.lastWcRevision = rev;
+            cached.stale = true;
+            void this.ensureLoadedIfVisible(true);
+          }
+          this.postState();
+        }),
+      );
+    }
   }
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -151,7 +169,7 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
       return;
     }
     const existing = this.cacheByRoot.get(active.wcRoot);
-    if (!forceRefresh && existing && existing.entries.length > 0) {
+    if (!forceRefresh && existing && existing.entries.length > 0 && !existing.stale) {
       return;
     }
     await this.fetchLog(active, false);
@@ -165,7 +183,7 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
         this.postState();
         if (active) {
           const cached = this.cacheByRoot.get(active.wcRoot);
-          if (!cached) {
+          if (!cached || cached.stale) {
             await this.fetchLog(active, false);
           }
         }
@@ -200,6 +218,9 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
 
   private async fetchLog(repo: SvnRepository, loadMore: boolean): Promise<void> {
     const wcRoot = repo.wcRoot;
+    if (!loadMore && this.loadingRoot === wcRoot) {
+      return;
+    }
     const seq = ++this.fetchSeq;
     const existing = this.cacheByRoot.get(wcRoot);
 
@@ -242,6 +263,7 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
         entries: combinedEntries,
         hasMore,
         lastWcRevision: info?.revision ?? repo.getRevision(),
+        stale: false,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -816,7 +838,10 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
   }
 
   dispose(): void {
-    this.activeRepoSub?.dispose();
+    for (const sub of this.repoSubs) {
+      sub.dispose();
+    }
+    this.repoSubs = [];
     for (const d of this.disposables) {
       d.dispose();
     }
