@@ -87,6 +87,7 @@ export class RepositoryModel {
   private info: SvnInfoResult | null = null;
   private ignoreMatcher: SvnIgnoreMatcher = SvnIgnoreMatcher.empty();
   private applyIgnoreToTracked = false;
+  private classifiedCache: ClassifiedSvnEntries | null = null;
 
   constructor(
     wcRoot: string,
@@ -122,6 +123,7 @@ export class RepositoryModel {
   setIgnoreMatcher(matcher: SvnIgnoreMatcher, applyToTracked = this.applyIgnoreToTracked): void {
     this.ignoreMatcher = matcher;
     this.applyIgnoreToTracked = applyToTracked;
+    this.classifiedCache = null;
   }
 
   getIgnoreMatcher(): SvnIgnoreMatcher {
@@ -135,17 +137,17 @@ export class RepositoryModel {
     const key = normalizePathKey(fsPath, this.platform);
     const relativePath = path.relative(this.wcRoot, fsPath).split(path.sep).join('/') || '.';
 
-      return {
-        ...entry,
-        fsPath,
-        key,
-        relativePath,
-      };
-    }
+    return {
+      ...entry,
+      fsPath,
+      key,
+      relativePath,
+    };
+  }
 
-    updateEntries(rawEntries: SvnStatusEntry[]): void {
-      const normalized: NormalizedSvnEntry[] = [];
-      const stageableKeys = new Set<string>();
+  updateEntries(rawEntries: SvnStatusEntry[]): void {
+    const normalized: NormalizedSvnEntry[] = [];
+    const stageableKeys = new Set<string>();
 
     for (const entry of rawEntries) {
       const item = this.normalizeEntry(entry);
@@ -157,50 +159,52 @@ export class RepositoryModel {
     }
 
     // Prune staged items that were reverted, committed, or became conflicted/normal.
-      for (const key of Array.from(this.stagedKeys)) {
-        if (!stageableKeys.has(key)) {
-          this.stagedKeys.delete(key);
-        }
+    for (const key of Array.from(this.stagedKeys)) {
+      if (!stageableKeys.has(key)) {
+        this.stagedKeys.delete(key);
       }
-
-      normalized.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-      this.entries = normalized;
+      this.classifiedCache = null;
     }
 
-    /**
-     * Incrementally updates entries for specific target paths (e.g. after `svn add`, `revert`,
-     * `delete`, or `commit`) without rescanning the whole working copy.
-     */
-    mergeTargetedEntries(targetPaths: string[], freshEntries: SvnStatusEntry[]): void {
-      const targetKeys = new Set(targetPaths.map((p) => this.toKey(p)));
-      const matchesTarget = (entryKey: string): boolean => {
-        if (targetKeys.has(entryKey)) {
+    normalized.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+    this.entries = normalized;
+    this.classifiedCache = null;
+  }
+
+  /**
+   * Incrementally updates entries for specific target paths (e.g. after `svn add`, `revert`,
+   * `delete`, or `commit`) without rescanning the whole working copy.
+   */
+  mergeTargetedEntries(targetPaths: string[], freshEntries: SvnStatusEntry[]): void {
+    const targetKeys = new Set(targetPaths.map((p) => this.toKey(p)));
+    const matchesTarget = (entryKey: string): boolean => {
+      if (targetKeys.has(entryKey)) {
+        return true;
+      }
+      for (const tKey of targetKeys) {
+        if (entryKey.startsWith(`${tKey}${path.sep}`)) {
           return true;
         }
-        for (const tKey of targetKeys) {
-          if (entryKey.startsWith(`${tKey}${path.sep}`)) {
-            return true;
-          }
-        }
-        return false;
-      };
-
-      const freshByKey = new Map<string, NormalizedSvnEntry>();
-      for(const entry of freshEntries) {
-        const item = this.normalizeEntry(entry);
-        if (item.itemStatus !== 'normal' || item.propsStatus !== 'none') {
-          freshByKey.set(item.key, item);
-        }
       }
+      return false;
+    };
+
+    const freshByKey = new Map<string, NormalizedSvnEntry>();
+    for (const entry of freshEntries) {
+      const item = this.normalizeEntry(entry);
+      if (item.itemStatus !== 'normal' || item.propsStatus !== 'none') {
+        freshByKey.set(item.key, item);
+      }
+    }
 
     const nextEntries = this.entries.filter(
-        (entry) => !matchesTarget(entry.key) && !freshByKey.has(entry.key),
-      );
-      nextEntries.push(...freshByKey.values());
-      nextEntries.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-      this.entries = nextEntries;
+      (entry) => !matchesTarget(entry.key) && !freshByKey.has(entry.key),
+    );
+    nextEntries.push(...freshByKey.values());
+    nextEntries.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+    this.entries = nextEntries;
 
-      for(const key of Array.from(this.stagedKeys)) {
+    for (const key of Array.from(this.stagedKeys)) {
       if (matchesTarget(key)) {
         const updated = freshByKey.get(key);
         if (!updated || !this.isStageableEntry(updated)) {
@@ -208,6 +212,7 @@ export class RepositoryModel {
         }
       }
     }
+    this.classifiedCache = null;
   }
 
   private isConflicted(entry: SvnStatusEntry): boolean {
@@ -226,6 +231,10 @@ export class RepositoryModel {
   }
 
   classifyEntries(): ClassifiedSvnEntries {
+    if (this.classifiedCache) {
+      return this.classifiedCache;
+    }
+
     const result: ClassifiedSvnEntries = {
       conflicts: [],
       staged: [],
@@ -269,6 +278,7 @@ export class RepositoryModel {
       }
     }
 
+    this.classifiedCache = result;
     return result;
   }
 
@@ -296,16 +306,19 @@ export class RepositoryModel {
     for (const fsPath of paths) {
       this.stagedKeys.add(this.toKey(fsPath));
     }
+    this.classifiedCache = null;
   }
 
   unstagePaths(paths: string[]): void {
     for (const fsPath of paths) {
       this.stagedKeys.delete(this.toKey(fsPath));
     }
+    this.classifiedCache = null;
   }
 
   unstageAll(): void {
     this.stagedKeys.clear();
+    this.classifiedCache = null;
   }
 
   getStagedPaths(): string[] {

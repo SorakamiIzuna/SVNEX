@@ -313,6 +313,9 @@ export class SvnRepositoryManager implements vscode.Disposable {
         this.syncGlobalDecorations();
         this.onDidChangeRepositoriesEmitter.fire();
       });
+      repo.onDidStageChange(() => {
+        this.onDidChangeRepositoriesEmitter.fire();
+      });
       this.repositories.set(key, repo);
       newRepos.push(repo);
       changed = true;

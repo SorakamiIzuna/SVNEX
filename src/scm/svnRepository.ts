@@ -159,6 +159,8 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   private readonly scmDisposables: vscode.Disposable[] = [];
   private readonly onDidRefreshEmitter = new vscode.EventEmitter<void>();
   readonly onDidRefresh = this.onDidRefreshEmitter.event;
+  private readonly onDidStageChangeEmitter = new vscode.EventEmitter<void>();
+  readonly onDidStageChange = this.onDidStageChangeEmitter.event;
   private readonly onDidChangeCommitMessageEmitter = new vscode.EventEmitter<string>();
   readonly onDidChangeCommitMessage = this.onDidChangeCommitMessageEmitter.event;
 
@@ -195,7 +197,11 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     }
 
     this.setupWatchers();
-    this.disposables.push(this.onDidRefreshEmitter, this.onDidChangeCommitMessageEmitter);
+    this.disposables.push(
+      this.onDidRefreshEmitter,
+      this.onDidStageChangeEmitter,
+      this.onDidChangeCommitMessageEmitter,
+    );
   }
 
   setScmIntegrationEnabled(enabled: boolean): void {
@@ -700,7 +706,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     if (trackedPaths.length > 0) {
       this.model.stagePaths(trackedPaths);
       this.syncUiState();
-      this.onDidRefreshEmitter.fire();
+      this.onDidStageChangeEmitter.fire();
       await this.persistStagedPaths();
     }
 
@@ -762,14 +768,14 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     }
     this.model.unstagePaths(fsPaths);
     this.syncUiState();
-    this.onDidRefreshEmitter.fire();
+    this.onDidStageChangeEmitter.fire();
     await this.persistStagedPaths();
   }
 
   async unstageAll(): Promise<void> {
     this.model.unstageAll();
     this.syncUiState();
-    this.onDidRefreshEmitter.fire();
+    this.onDidStageChangeEmitter.fire();
     await this.persistStagedPaths();
   }
 
@@ -777,109 +783,109 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     if (fsPaths.length === 0) {
       return;
     }
-      await this.runner.runWithTargets(['add', '--parents'], fsPaths, {
-        cwd: this.wcRoot,
-        mode: 'write',
-      });
-      await this.refreshTargeted(fsPaths);
-    }
+    await this.runner.runWithTargets(['add', '--parents'], fsPaths, {
+    cwd: this.wcRoot,
+    mode: 'write',
+  });
+await this.refreshTargeted(fsPaths);
+  }
 
   async delete (fsPaths: string[], force = false): Promise < void> {
-      if(fsPaths.length === 0) {
-      return;
-    }
-      const baseArgs = force ? ['delete', '--force'] : ['delete'];
-      await this.runner.runWithTargets(baseArgs, fsPaths, {
-        cwd: this.wcRoot,
-        mode: 'write',
-      });
-      this.model.unstagePaths(fsPaths);
-      await this.refreshTargeted(fsPaths);
-    }
+    if(fsPaths.length === 0) {
+    return;
+  }
+const baseArgs = force ? ['delete', '--force'] : ['delete'];
+await this.runner.runWithTargets(baseArgs, fsPaths, {
+  cwd: this.wcRoot,
+  mode: 'write',
+});
+this.model.unstagePaths(fsPaths);
+await this.refreshTargeted(fsPaths);
+  }
 
   async revert(fsPaths: string[]): Promise < void> {
-      if(fsPaths.length === 0) {
-      return;
-    }
-      await this.runner.runWithTargets(['revert'], fsPaths, {
-        cwd: this.wcRoot,
-        mode: 'write',
-      });
-      this.model.unstagePaths(fsPaths);
-      this.contentProvider.invalidateMany(
-        fsPaths.map((p) => vscode.Uri.file(p)),
-        this.wcRoot,
-      );
-      await this.refreshTargeted(fsPaths);
-    }
+    if(fsPaths.length === 0) {
+    return;
+  }
+await this.runner.runWithTargets(['revert'], fsPaths, {
+  cwd: this.wcRoot,
+  mode: 'write',
+});
+this.model.unstagePaths(fsPaths);
+this.contentProvider.invalidateMany(
+  fsPaths.map((p) => vscode.Uri.file(p)),
+  this.wcRoot,
+);
+await this.refreshTargeted(fsPaths);
+  }
 
   async revertAll(): Promise < void> {
-      await this.runner.run(['revert', '-R', this.wcRoot], {
-        cwd: this.wcRoot,
-        mode: 'write',
-      });
-      this.model.unstageAll();
-      await this.persistStagedPaths();
-      await this.refresh();
-    }
+  await this.runner.run(['revert', '-R', this.wcRoot], {
+    cwd: this.wcRoot,
+    mode: 'write',
+  });
+  this.model.unstageAll();
+  await this.persistStagedPaths();
+  await this.refresh();
+}
 
   async commit(
-      message: string,
-      targets: string[],
-      token ?: vscode.CancellationToken,
-    ): Promise < void> {
-      await this.runner.commit({
-        cwd: this.wcRoot,
-        message,
-        targets,
-        token,
-      });
-      this.model.unstagePaths(targets);
-      this.contentProvider.invalidateMany(
-        targets.map((p) => vscode.Uri.file(p)),
-        this.wcRoot,
-      );
-      this.setCommitMessage('');
-      await this.refreshTargeted(targets, true);
-    }
+message: string,
+  targets: string[],
+    token ?: vscode.CancellationToken,
+  ): Promise < void> {
+  await this.runner.commit({
+    cwd: this.wcRoot,
+    message,
+    targets,
+    token,
+  });
+  this.model.unstagePaths(targets);
+  this.contentProvider.invalidateMany(
+    targets.map((p) => vscode.Uri.file(p)),
+    this.wcRoot,
+  );
+  this.setCommitMessage('');
+  await this.refreshTargeted(targets, true);
+}
 
   async update(token ?: vscode.CancellationToken): Promise < string > {
-      const result = await this.runner.run(['update', '--accept', 'postpone', this.wcRoot], {
-        cwd: this.wcRoot,
-        mode: 'write',
-        token,
-      });
-      this.contentProvider.invalidateMany(
-        this.model.getAllEntries().map((e) => vscode.Uri.file(e.fsPath)),
-        this.wcRoot,
-      );
-      await this.refresh();
-      return result.stdout.trim();
-    }
+  const result = await this.runner.run(['update', '--accept', 'postpone', this.wcRoot], {
+    cwd: this.wcRoot,
+    mode: 'write',
+    token,
+  });
+  this.contentProvider.invalidateMany(
+    this.model.getAllEntries().map((e) => vscode.Uri.file(e.fsPath)),
+    this.wcRoot,
+  );
+  await this.refresh();
+  return result.stdout.trim();
+}
 
   async cleanup(): Promise < void> {
-      await this.runner.run(['cleanup', this.wcRoot], {
-        cwd: this.wcRoot,
-        mode: 'write',
-      });
-      await this.refresh();
-    }
+  await this.runner.run(['cleanup', this.wcRoot], {
+    cwd: this.wcRoot,
+    mode: 'write',
+  });
+  await this.refresh();
+}
 
   private async persistStagedPaths(): Promise < void> {
-      await this.workspaceState.update(
-        `${STAGED_STATE_KEY_PREFIX}${this.wcRoot}`,
-        this.model.getStagedPaths(),
-      );
-    }
+  await this.workspaceState.update(
+    `${STAGED_STATE_KEY_PREFIX}${this.wcRoot}`,
+    this.model.getStagedPaths(),
+  );
+}
 
-  dispose(): void {
-      this.disposed = true;
-      if(this.refreshTimer !== undefined) {
-      clearTimeout(this.refreshTimer);
-    }
-    this.disableScmView();
-    for (const d of this.disposables) {
-      d.dispose();
-    }
+dispose(): void {
+  this.disposed = true;
+  if (this.refreshTimer !== undefined) {
+    clearTimeout(this.refreshTimer);
   }
+  this.disableScmView();
+  for (const d of this.disposables) {
+    d.dispose();
+  }
+}
 }
