@@ -73,14 +73,14 @@ src/
 ## 4. Lộ trình triển khai chi tiết theo Phase
 
 ### Phase 0 — Nền móng kỹ thuật & Test Harness
-- [ ] Khởi tạo dự án TypeScript (`package.json`, `tsconfig.json`, `esbuild` build script, `.vscodeignore`, ESLint, Prettier).
-- [ ] Cấu hình `.vscode/launch.json` và `tasks.json` để debug (`F5`) trực tiếp trên VS Code và Antigravity.
-- [ ] Xây dựng `SvnExecutableFinder`: tự tìm `svn.exe` và `TortoiseProc.exe` (PATH, thư mục cài đặt mặc định của TortoiseSVN/SlikSVN/VisualSVN, plus setting custom path).
-- [ ] Xây dựng `SvnRunner`:
+- [x] Khởi tạo dự án TypeScript (`package.json`, `tsconfig.json`, `esbuild` build script, `.vscodeignore`, ESLint, Prettier).
+- [x] Cấu hình `.vscode/launch.json` và `tasks.json` để debug (`F5`) trực tiếp trên VS Code và Antigravity.
+- [x] Xây dựng `SvnExecutableFinder`: tự tìm `svn.exe` và `TortoiseProc.exe` (PATH, thư mục cài đặt mặc định của TortoiseSVN/SlikSVN/VisualSVN, plus setting custom path).
+- [x] Xây dựng `SvnRunner`:
   - Hỗ trợ `CancellationToken`, timeout, Output Channel log sạch sẽ.
   - Write Mutex Queue chống SQLite lock.
-- [ ] Xây dựng `SvnXmlParser` (`fast-xml-parser`) cho `status` và `info`.
-- [ ] Thiết lập bộ test `vitest` + helper tạo repo SVN thật cục bộ (`svnadmin create` + `svn checkout`) để test tự động.
+- [x] Xây dựng `SvnXmlParser` (`fast-xml-parser`) cho `status` và `info`.
+- [x] Thiết lập bộ test `vitest` + helper tạo repo SVN thật cục bộ (`svnadmin create` + `svn checkout`) để test tự động.
 
 **Tiêu chí hoàn thành Phase 0:** Chạy được `npm run build`, `npm test` pass 100% với repo SVN tạm cục bộ và khởi chạy Extension Development Host thành công.
 

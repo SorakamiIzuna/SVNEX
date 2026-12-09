@@ -1,0 +1,95 @@
+{
+  "name": "svnex",
+  "displayName": "SVNEX - SVN Source Control",
+  "description": "Modern Apache Subversion (SVN) Source Control integration for VS Code and Antigravity IDE with Gemini AI commit generation and TortoiseSVN quick actions.",
+  "version": "0.0.1",
+  "publisher": "svnex",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.107.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "svn",
+    "subversion",
+    "tortoisesvn",
+    "source control",
+    "scm",
+    "gemini",
+    "commit message"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/.svn"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "svnex.checkEnvironment",
+        "title": "SVNEX: Check SVN & TortoiseSVN Environment"
+      },
+      {
+        "command": "svnex.showOutput",
+        "title": "SVNEX: Show Output Log"
+      }
+    ],
+    "configuration": {
+      "title": "SVNEX",
+      "properties": {
+        "svnex.svnPath": {
+          "type": "string",
+          "default": "",
+          "description": "Custom path to svn.exe / svn CLI executable. Leave empty to auto-detect from PATH and standard installation directories."
+        },
+        "svnex.tortoiseProcPath": {
+          "type": "string",
+          "default": "",
+          "description": "Custom path to TortoiseProc.exe (Windows). Leave empty to auto-detect."
+        },
+        "svnex.commandTimeoutMs": {
+          "type": "number",
+          "default": 60000,
+          "minimum": 5000,
+          "description": "Default timeout (in milliseconds) for SVN CLI commands."
+        },
+        "svnex.enableDebugLogging": {
+          "type": "boolean",
+          "default": false,
+          "description": "Log verbose SVN CLI execution details to the SVNEX output channel."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs --production",
+    "build:dev": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.15.0",
+    "@types/vscode": "~1.107.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "ovsx": "^1.4.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}
