@@ -7,10 +7,9 @@ import { SvnExecutableFinder, findWorkingCopyRoot } from './svn/svnFinder';
 import { parseSingleSvnInfoXml } from './svn/svnParser';
 import { SvnRunner } from './svn/svnRunner';
 import { TortoiseLauncher } from './svn/tortoiseLauncher';
-import { ChangesTreeProvider } from './views/changesTreeProvider';
-import { CommitWebviewProvider } from './views/commitWebviewProvider';
 import { GraphWebviewProvider } from './views/graphWebviewProvider';
 import { StatusBarController } from './views/statusBarController';
+import { SvnSidebarProvider } from './views/svnSidebarProvider';
 
 interface ExtensionConfiguration {
   svnPath: string;
@@ -30,8 +29,8 @@ function readConfiguration(): ExtensionConfiguration {
 }
 
 /**
- * Activates the SVNEX extension: initializes SVN runner, Activity Bar sidebar
- * (Working Copy commit box, native Changes TreeView, and SVN Commit Graph),
+ * Activates the SVNEX extension: initializes SVN runner, the Activity Bar sidebar
+ * (unified Working Copy commit + changes view, and SVN Commit Graph),
  * Status Bar, Diff/Decorations, and TortoiseSVN quick actions.
  */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -87,20 +86,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     output,
   );
 
-  const commitViewProvider = new CommitWebviewProvider(repositoryManager);
-  const changesTreeProvider = new ChangesTreeProvider(repositoryManager);
-  const changesTreeView = vscode.window.createTreeView(ChangesTreeProvider.viewId, {
-    treeDataProvider: changesTreeProvider,
-    showCollapseAll: true,
-    canSelectMany: true,
-  });
-  changesTreeProvider.attachTreeView(changesTreeView);
-
+  const sidebarProvider = new SvnSidebarProvider(repositoryManager, context.workspaceState);
   const graphViewProvider = new GraphWebviewProvider(repositoryManager);
   const statusBarController = new StatusBarController(repositoryManager);
 
   registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
 
+  const setListCmd = vscode.commands.registerCommand('svnex.setViewAsList', () =>
+    sidebarProvider.setViewMode('list'),
+  );
+  const setTreeCmd = vscode.commands.registerCommand('svnex.setViewAsTree', () =>
+    sidebarProvider.setViewMode('tree'),
+  );
+  const toggleViewCmd = vscode.commands.registerCommand('svnex.toggleViewMode', () =>
+    sidebarProvider.toggleViewMode(),
+  );
   const refreshGraphCmd = vscode.commands.registerCommand('svnex.refreshGraph', () =>
     graphViewProvider.refresh(),
   );
@@ -175,12 +175,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     contentProvider,
     decorationProvider,
     repositoryManager,
-    commitViewProvider,
-    changesTreeProvider,
+    sidebarProvider,
     graphViewProvider,
     statusBarController,
+    setListCmd,
+    setTreeCmd,
+    toggleViewCmd,
     refreshGraphCmd,
-    vscode.window.registerWebviewViewProvider(CommitWebviewProvider.viewType, commitViewProvider, {
+    vscode.window.registerWebviewViewProvider(SvnSidebarProvider.viewType, sidebarProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.window.registerWebviewViewProvider(GraphWebviewProvider.viewType, graphViewProvider, {

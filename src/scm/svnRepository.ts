@@ -448,8 +448,8 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
         });
 
       const statusResult = !this.hasLoadedOnce
-        ?await vscode.window.withProgress({ location: { viewId: 'svnex.changesView' } }, runStatus)
-        : await runStatus();
+          ? await vscode.window.withProgress({ location: { viewId: 'svnex.mainView' } }, runStatus)
+          : await runStatus();
 
       if (this.disposed) {
         return;
@@ -897,33 +897,33 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
   }
 
   async delete (fsPaths: string[], force = false): Promise < void> {
-        if(fsPaths.length === 0) {
-        return;
-      }
-      const baseArgs = force ? ['delete', '--force'] : ['delete'];
-      await this.runner.runWithTargets(baseArgs, fsPaths, {
-        cwd: this.wcRoot,
-        mode: 'write',
-      });
-      this.model.unstagePaths(fsPaths);
-      await this.refreshTargeted(fsPaths);
-    }
-
-  async revert(fsPaths: string[]): Promise < void> {
       if(fsPaths.length === 0) {
       return;
     }
-    await this.runner.runWithTargets(['revert'], fsPaths, {
+    const baseArgs = force ? ['delete', '--force'] : ['delete'];
+    await this.runner.runWithTargets(baseArgs, fsPaths, {
       cwd: this.wcRoot,
       mode: 'write',
     });
     this.model.unstagePaths(fsPaths);
-    this.contentProvider.invalidateMany(
-      fsPaths.map((p) => vscode.Uri.file(p)),
-      this.wcRoot,
-    );
     await this.refreshTargeted(fsPaths);
   }
+
+  async revert(fsPaths: string[]): Promise < void> {
+        if(fsPaths.length === 0) {
+        return;
+      }
+      await this.runner.runWithTargets(['revert'], fsPaths, {
+        cwd: this.wcRoot,
+        mode: 'write',
+      });
+      this.model.unstagePaths(fsPaths);
+      this.contentProvider.invalidateMany(
+        fsPaths.map((p) => vscode.Uri.file(p)),
+        this.wcRoot,
+      );
+      await this.refreshTargeted(fsPaths);
+    }
 
   async revertAll(): Promise < void> {
       await this.runner.run(['revert', '-R', this.wcRoot], {
@@ -936,9 +936,9 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     }
 
   async commit(
-    message: string,
-      targets: string[],
-        token ?: vscode.CancellationToken,
+      message: string,
+    targets: string[],
+      token ?: vscode.CancellationToken,
   ): Promise < void> {
       await this.runner.commit({
         cwd: this.wcRoot,
@@ -986,12 +986,12 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
 
   dispose(): void {
     this.disposed = true;
-      if (this.refreshTimer !== undefined) {
-        clearTimeout(this.refreshTimer);
-      }
-      this.disableScmView();
-      for (const d of this.disposables) {
-        d.dispose();
-      }
+    if (this.refreshTimer !== undefined) {
+      clearTimeout(this.refreshTimer);
+    }
+    this.disableScmView();
+    for (const d of this.disposables) {
+      d.dispose();
     }
   }
+}

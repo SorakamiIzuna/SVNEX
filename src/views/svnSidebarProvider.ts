@@ -75,6 +75,7 @@ type WebviewInboundMessage =
   | { type: 'commit'; wcRoot: string }
   | { type: 'selectRepo'; wcRoot: string }
   | { type: 'openItem'; wcRoot: string; fsPath: string; groupKind: SvnGroupKind }
+  | { type: 'openFile'; fsPath: string }
   | {
       type: 'action';
       action: 'stage' | 'unstage' | 'revert' | 'delete' | 'ignore' | 'resolve';
@@ -89,7 +90,7 @@ type WebviewInboundMessage =
     }
   | { type: 'welcomeCommand'; command: string };
 
-const VIEW_MODE_STATE_KEY = 'svnex.sidebarViewMode';
+const VIEW_MODE_STATE_KEY = 'svnex.sidebarViewModeV2';
 
 const GROUP_LABELS: Record<SvnGroupKind, string> = {
   conflicts: 'Merge / Conflicts',
@@ -186,7 +187,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
     private readonly manager: SvnRepositoryManager,
     private readonly workspaceState: vscode.Memento,
   ) {
-    this.viewMode = this.workspaceState.get<SidebarViewMode>(VIEW_MODE_STATE_KEY, 'tree');
+    this.viewMode = this.workspaceState.get<SidebarViewMode>(VIEW_MODE_STATE_KEY, 'list');
     void vscode.commands.executeCommand('setContext', 'svnex.viewMode', this.viewMode);
 
     this.disposables.push(
@@ -350,6 +351,11 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
         } else {
           await repo.openDiffForUri(fileUri);
         }
+        return;
+      }
+
+      case 'openFile': {
+        await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(msg.fsPath));
         return;
       }
 
@@ -756,6 +762,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       trash: () => svgEl(['M3 4.2h10', 'M6 4.2V2.8h4v1.4', 'M4.5 4.2l.6 9h5.8l.6-9']),
       ignore: () => svgEl(['M2 8s2.3-4 6-4 6 4 6 4-2.3 4-6 4-6-4-6-4z', 'M2.5 2.5l11 11']),
       resolve: () => svgEl(['M9.8 2.8a3 3 0 0 0-3.6 3.6L2.6 10l1.4 1.4 3.6-3.6a3 3 0 0 0 3.6-3.6L9.8 5.6 8.4 4.2z']),
+      openFile: () => svgEl(['M4 2.5h5.2L12.5 5.8v7.7H4z', 'M9 2.5v3.5h3.5']),
     };
 
     function makeActionButton(iconFactory, title, onClick) {
@@ -804,7 +811,18 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       );
     }
 
-    function renderFileActions(actionsEl, repo, groupKind, paths) {
+    function renderFileActions(actionsEl, repo, groupKind, paths, isFileRow) {
+      if (
+        isFileRow &&
+        paths.length === 1 &&
+        (groupKind === 'changes' || groupKind === 'staged' || groupKind === 'conflicts')
+      ) {
+        actionsEl.appendChild(
+          makeActionButton(ICONS.openFile, 'Open File', () => {
+            vscode.postMessage({ type: 'openFile', fsPath: paths[0] });
+          }),
+        );
+      }
       if (groupKind === 'changes') {
         actionsEl.appendChild(
           makeActionButton(ICONS.revert, 'Revert Changes', () => {
@@ -894,7 +912,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
           const actions = document.createElement('span');
           actions.className = 'row-actions';
-          renderFileActions(actions, repo, groupKind, item.filePaths);
+          renderFileActions(actions, repo, groupKind, item.filePaths, false);
           row.appendChild(actions);
 
           const count = document.createElement('span');
@@ -963,7 +981,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
                 el.getAttribute('data-fs-path'),
               )
             : [item.fsPath];
-        renderFileActions(actions, repo, groupKind, targetPaths);
+        renderFileActions(actions, repo, groupKind, targetPaths, true);
         row.appendChild(actions);
 
         const badge = document.createElement('span');
@@ -1091,9 +1109,9 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           commitBtn.type = 'button';
           commitBtn.className = 'btn-primary';
           const c = repo.counts;
-          if (c.staged > 0) commitBtn.textContent = 'Commit (' + c.staged + ' staged)';
-          else if (c.changes > 0) commitBtn.textContent = 'Commit (' + c.changes + ')';
-          else commitBtn.textContent = 'Commit';
+          if (c.staged > 0) commitBtn.textContent = '✓ Commit (' + c.staged + ' staged)';
+          else if (c.changes > 0) commitBtn.textContent = '✓ Commit (' + c.changes + ')';
+          else commitBtn.textContent = '✓ Commit';
           commitBtn.addEventListener('click', () => {
             vscode.postMessage({ type: 'commit', wcRoot: repo.wcRoot });
           });

@@ -193,7 +193,7 @@ export class GraphWebviewProvider implements vscode.WebviewViewProvider, vscode.
         await vscode.commands.executeCommand('svnex.tortoiseLog', active);
         break;
       case 'focusChanges':
-        await vscode.commands.executeCommand('svnex.changesView.focus');
+        await vscode.commands.executeCommand('svnex.mainView.focus');
         break;
     }
   }
