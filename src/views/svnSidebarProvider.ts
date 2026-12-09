@@ -367,7 +367,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
       case 'commit': {
         const repo = this.manager.getRepositoryForPath(msg.wcRoot);
-        if (repo) {
+        if (repo && repo.getStagedPaths().length > 0) {
           this.manager.setActiveRepository(repo.wcRoot);
           await vscode.commands.executeCommand('svnex.commit', repo);
         }
@@ -575,7 +575,13 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       background: var(--vscode-button-background);
       color: var(--vscode-button-foreground);
     }
-    .btn-primary:hover { background: var(--vscode-button-hoverBackground); }
+    .btn-primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+    .btn-primary:disabled {
+      background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.25));
+      color: var(--vscode-disabledForeground, rgba(128, 128, 128, 0.75));
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
     .btn-secondary {
       width: 100%;
       border: none;
@@ -1191,6 +1197,9 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           const commitBox = document.createElement('div');
           commitBox.className = 'commit-box';
 
+          const c = repo.counts;
+          const canCommit = c.staged > 0 && c.conflicts === 0;
+
           const ta = document.createElement('textarea');
           ta.setAttribute('data-wc-root', repo.wcRoot);
           ta.placeholder = 'Message (Ctrl+Enter to commit on ' + repo.branch + ')';
@@ -1206,6 +1215,9 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           ta.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
               e.preventDefault();
+              if (!canCommit) {
+                return;
+              }
               vscode.postMessage({ type: 'commit', wcRoot: repo.wcRoot });
             }
           });
@@ -1214,11 +1226,19 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           const commitBtn = document.createElement('button');
           commitBtn.type = 'button';
           commitBtn.className = 'btn-primary';
-          const c = repo.counts;
-          if (c.staged > 0) commitBtn.textContent = '✓ Commit (' + c.staged + ' staged)';
-          else if (c.changes > 0) commitBtn.textContent = '✓ Commit (' + c.changes + ')';
-          else commitBtn.textContent = '✓ Commit';
+          commitBtn.disabled = !canCommit;
+          commitBtn.textContent = '✓ Commit (' + c.staged + ')';
+          if (c.conflicts > 0) {
+            commitBtn.title = 'Resolve conflicts before committing';
+          } else if (c.staged === 0) {
+            commitBtn.title = 'Stage at least one file (+) to commit';
+          } else {
+            commitBtn.title = 'Commit ' + c.staged + ' staged change(s) (Ctrl+Enter)';
+          }
           commitBtn.addEventListener('click', () => {
+            if (!canCommit) {
+              return;
+            }
             vscode.postMessage({ type: 'commit', wcRoot: repo.wcRoot });
           });
           commitBox.appendChild(commitBtn);
