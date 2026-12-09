@@ -658,23 +658,6 @@
           "group": "4_tortoise@4"
         }
       ],
-      "scm/inputBox": [
-        {
-          "command": "svnex.generateCommitMessage",
-          "when": "scmProvider == svnex && !svnex.generatingCommit",
-          "group": "navigation@1"
-        },
-        {
-          "command": "svnex.cancelGenerateCommitMessage",
-          "when": "scmProvider == svnex && svnex.generatingCommit",
-          "group": "navigation@1"
-        },
-        {
-          "command": "svnex.selectRecentCommitMessage",
-          "when": "scmProvider == svnex",
-          "group": "navigation@2"
-        }
-      ],
       "scm/title": [
         {
           "command": "svnex.commit",
@@ -682,29 +665,44 @@
           "group": "navigation@1"
         },
         {
-          "command": "svnex.refresh",
-          "when": "scmProvider == svnex",
+          "command": "svnex.generateCommitMessage",
+          "when": "scmProvider == svnex && !svnex.generatingCommit",
           "group": "navigation@2"
         },
         {
-          "command": "svnex.update",
+          "command": "svnex.cancelGenerateCommitMessage",
+          "when": "scmProvider == svnex && svnex.generatingCommit",
+          "group": "navigation@2"
+        },
+        {
+          "command": "svnex.refresh",
           "when": "scmProvider == svnex",
           "group": "navigation@3"
         },
         {
-          "command": "svnex.cleanup",
+          "command": "svnex.update",
           "when": "scmProvider == svnex",
           "group": "navigation@4"
         },
         {
-          "command": "svnex.tortoiseResolve",
+          "command": "svnex.cleanup",
           "when": "scmProvider == svnex",
           "group": "navigation@5"
         },
         {
-          "command": "svnex.tortoiseQuickMenu",
+          "command": "svnex.tortoiseResolve",
           "when": "scmProvider == svnex",
           "group": "navigation@6"
+        },
+        {
+          "command": "svnex.tortoiseQuickMenu",
+          "when": "scmProvider == svnex",
+          "group": "navigation@7"
+        },
+        {
+          "command": "svnex.selectRecentCommitMessage",
+          "when": "scmProvider == svnex",
+          "group": "2_changes@2"
         },
         {
           "command": "svnex.stageAll",
