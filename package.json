@@ -343,6 +343,42 @@
         "title": "Annotate / Show Line Commit",
         "category": "SVN",
         "icon": "$(person)"
+      },
+      {
+        "command": "svnex.generateCommitMessage",
+        "title": "Generate Commit Message with AI",
+        "category": "SVN",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "svnex.cancelGenerateCommitMessage",
+        "title": "Cancel Commit Message Generation",
+        "category": "SVN",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "svnex.selectRecentCommitMessage",
+        "title": "Select Recent Commit Message",
+        "category": "SVN",
+        "icon": "$(history)"
+      },
+      {
+        "command": "svnex.setGeminiApiKey",
+        "title": "Set Gemini API Key",
+        "category": "SVNEX AI",
+        "icon": "$(key)"
+      },
+      {
+        "command": "svnex.clearGeminiApiKey",
+        "title": "Clear Gemini API Key",
+        "category": "SVNEX AI",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "svnex.clearSvnCredentials",
+        "title": "Clear Saved SVN Credentials",
+        "category": "SVNEX",
+        "icon": "$(key)"
       }
     ],
     "submenus": [
@@ -469,6 +505,26 @@
           "group": "6_blame@1"
         },
         {
+          "command": "svnex.selectRecentCommitMessage",
+          "when": "view == svnex.mainView && svnex.hasRepositories",
+          "group": "2_changes@3"
+        },
+        {
+          "command": "svnex.setGeminiApiKey",
+          "when": "view == svnex.mainView",
+          "group": "7_ai@1"
+        },
+        {
+          "command": "svnex.clearGeminiApiKey",
+          "when": "view == svnex.mainView",
+          "group": "7_ai@2"
+        },
+        {
+          "command": "svnex.clearSvnCredentials",
+          "when": "view == svnex.mainView",
+          "group": "8_auth@1"
+        },
+        {
           "command": "svnex.showOutput",
           "when": "view == svnex.mainView",
           "group": "9_diagnostics@1"
@@ -591,6 +647,23 @@
           "group": "4_tortoise@4"
         }
       ],
+      "scm/inputBox": [
+        {
+          "command": "svnex.generateCommitMessage",
+          "when": "scmProvider == svnex && !svnex.generatingCommit",
+          "group": "navigation@1"
+        },
+        {
+          "command": "svnex.cancelGenerateCommitMessage",
+          "when": "scmProvider == svnex && svnex.generatingCommit",
+          "group": "navigation@1"
+        },
+        {
+          "command": "svnex.selectRecentCommitMessage",
+          "when": "scmProvider == svnex",
+          "group": "navigation@2"
+        }
+      ],
       "scm/title": [
         {
           "command": "svnex.commit",
@@ -691,6 +764,16 @@
           "command": "svnex.tortoiseResolve",
           "when": "scmProvider == svnex",
           "group": "4_tortoise@6"
+        },
+        {
+          "command": "svnex.setGeminiApiKey",
+          "when": "scmProvider == svnex",
+          "group": "7_ai@1"
+        },
+        {
+          "command": "svnex.clearGeminiApiKey",
+          "when": "scmProvider == svnex",
+          "group": "7_ai@2"
         },
         {
           "command": "svnex.showOutput",
@@ -919,7 +1002,11 @@
         },
         "svnex.enableSmartCommit": {
           "type": "string",
-          "enum": ["prompt", "all", "off"],
+          "enum": [
+            "prompt",
+            "all",
+            "off"
+          ],
           "default": "prompt",
           "enumDescriptions": [
             "Ask whether to commit all tracked changes when nothing is staged.",
@@ -948,6 +1035,60 @@
           "type": "boolean",
           "default": true,
           "description": "Show subtle inline SVN Blame annotation at the end of the active line."
+        },
+        "svnex.ai.geminiModel": {
+          "type": "string",
+          "default": "gemini-2.5-flash",
+          "examples": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-pro",
+            "gemini-3-flash-preview"
+          ],
+          "description": "Gemini model ID used to generate commit messages (e.g. gemini-2.5-flash, gemini-2.5-flash-lite, gemini-2.5-pro)."
+        },
+        "svnex.ai.commitLanguage": {
+          "type": "string",
+          "enum": [
+            "english",
+            "vietnamese"
+          ],
+          "default": "english",
+          "enumDescriptions": [
+            "Write generated commit messages in English.",
+            "Write generated commit messages in Vietnamese (Tiếng Việt)."
+          ],
+          "description": "Language used for AI-generated commit messages."
+        },
+        "svnex.ai.commitFormat": {
+          "type": "string",
+          "enum": [
+            "conventional",
+            "summary"
+          ],
+          "default": "conventional",
+          "enumDescriptions": [
+            "Conventional Commits style (e.g. feat(auth): add login validation).",
+            "Plain concise summary without Conventional Commit prefixes."
+          ],
+          "description": "Formatting style used for AI-generated commit messages."
+        },
+        "svnex.ai.customInstructions": {
+          "type": "string",
+          "default": "",
+          "description": "Custom instructions appended to the AI prompt when generating SVN commit messages."
+        },
+        "svnex.ai.enableVscodeLmFallback": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically try IDE-provided language models (vscode.lm) if no Gemini API Key is configured."
+        },
+        "svnex.ai.maxDiffChars": {
+          "type": "number",
+          "default": 24000,
+          "minimum": 2000,
+          "maximum": 120000,
+          "description": "Maximum character budget of filtered unified diff sent to AI per commit generation (full svn status is always included)."
         }
       }
     }
@@ -966,6 +1107,7 @@
     "package": "vsce package --out build/"
   },
   "dependencies": {
+    "@google/genai": "^3.8.0",
     "fast-xml-parser": "^5.12.1"
   },
   "devDependencies": {

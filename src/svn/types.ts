@@ -28,6 +28,20 @@ export interface SvnEnvironmentInfo {
 
 export type SvnCommandMode = 'read' | 'write';
 
+export interface SvnCredentials {
+  username: string;
+  password: string;
+  saveCredentials?: boolean;
+}
+
+export interface SvnAuthChallenge {
+  command: string;
+  cwd: string;
+  stderr: string;
+  realm?: string;
+  attempt: number;
+}
+
 export interface SvnRunOptions {
   cwd: string;
   mode?: SvnCommandMode;
@@ -36,6 +50,7 @@ export interface SvnRunOptions {
   token?: CancellationTokenLike;
   env?: Record<string, string>;
   nonInteractive?: boolean;
+  allowAuthPrompt?: boolean;
   input?: string;
 }
 
@@ -60,6 +75,7 @@ export type SvnErrorCode =
   | 'CANCELLED'
   | 'TIMEOUT'
   | 'AUTH_REQUIRED'
+  | 'SSL_UNTRUSTED'
   | 'WC_LOCKED'
   | 'NOT_WORKING_COPY'
   | 'COMMAND_FAILED';

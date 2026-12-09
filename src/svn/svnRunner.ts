@@ -5,7 +5,9 @@ import * as path from 'node:path';
 import type {
   CancellationTokenLike,
   LoggerLike,
+  SvnAuthChallenge,
   SvnBufferResult,
+  SvnCredentials,
   SvnErrorCode,
   SvnRunOptions,
   SvnRunResult,
@@ -17,6 +19,7 @@ export interface SvnRunnerConfig {
   defaultTimeoutMs?: number;
   logger?: LoggerLike;
   debugLogging?: () => boolean;
+  onAuthRequired?: (challenge: SvnAuthChallenge) => Promise<SvnCredentials | null>;
 }
 
 export interface SvnCommitOptions {
@@ -64,6 +67,15 @@ export class KeyedMutexQueue {
   }
 }
 
+/**
+ * Extracts the SVN authentication realm label from stderr if reported by Subversion.
+ */
+export function extractSvnAuthRealm(stderr: string): string | undefined {
+  const match = stderr.match(/Authentication realm:\s*(.+)/i);
+  const realm = match?.[1]?.trim();
+  return realm || undefined;
+}
+
 function classifySvnError(stderr: string): SvnErrorCode {
   if (/E155004|Working copy .* locked/i.test(stderr)) {
     return 'WC_LOCKED';
@@ -71,8 +83,11 @@ function classifySvnError(stderr: string): SvnErrorCode {
   if (/E155007|is not a working copy/i.test(stderr)) {
     return 'NOT_WORKING_COPY';
   }
+  if (/E230001|Server SSL certificate verification failed/i.test(stderr)) {
+    return 'SSL_UNTRUSTED';
+  }
   if (
-    /E170001|E215004|Authentication failed|authorization failed|Unable to connect.*credentials/i.test(
+    /E170001|E215004|Authentication failed|authorization failed|Authentication realm|No more credentials|Could not authenticate|Unable to connect.*credentials/i.test(
       stderr,
     )
   ) {
@@ -82,7 +97,16 @@ function classifySvnError(stderr: string): SvnErrorCode {
 }
 
 function formatCommandDisplay(args: string[]): string {
-  const rendered = args.map((arg) => (/[\s"]/.test(arg) ? `"${arg}"` : arg));
+  const sanitized: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    sanitized.push(arg);
+    if (arg === '--password' && i + 1 < args.length) {
+      sanitized.push('******');
+      i += 1;
+    }
+  }
+  const rendered = sanitized.map((arg) => (/[\s"]/.test(arg) ? `"${arg}"` : arg));
   return `svn ${rendered.join(' ')}`;
 }
 
@@ -194,12 +218,61 @@ export class SvnRunner {
     options: SvnRunOptions,
     logTextStdout: boolean,
   ): Promise<SvnBufferResult> {
+    const runWithAuthRetry = async (): Promise<SvnBufferResult> => {
+      let currentArgs = args;
+      let currentOptions = options;
+      let attempt = 0;
+
+      while (true) {
+        try {
+          return await this.execute(currentArgs, currentOptions, logTextStdout);
+        } catch (error) {
+          const canHandleAuth =
+            error instanceof SvnCommandError &&
+            error.code === 'AUTH_REQUIRED' &&
+            options.allowAuthPrompt !== false &&
+            options.input === undefined &&
+            this.config.onAuthRequired !== undefined &&
+            attempt < 2;
+
+          if (!canHandleAuth) {
+            throw error;
+          }
+
+          const creds = await this.config.onAuthRequired!({
+            command: error.command,
+            cwd: options.cwd,
+            stderr: error.stderr,
+            realm: extractSvnAuthRealm(error.stderr),
+            attempt,
+          });
+
+          if (!creds) {
+            throw error;
+          }
+
+          attempt += 1;
+          currentArgs = [
+            ...args,
+            '--username',
+            creds.username,
+            '--password-from-stdin',
+            ...(creds.saveCredentials === false ? ['--no-auth-cache'] : []),
+          ];
+          currentOptions = {
+            ...options,
+            input: `${creds.password}\n`,
+          };
+        }
+      }
+    };
+
     const mode = options.mode ?? 'read';
     if (mode === 'write') {
       const queueKey = path.resolve(options.queueKey ?? options.cwd);
-      return this.writeQueue.run(queueKey, () => this.execute(args, options, logTextStdout));
+      return this.writeQueue.run(queueKey, runWithAuthRetry);
     }
-    return this.execute(args, options, logTextStdout);
+    return runWithAuthRetry();
   }
 
   /**

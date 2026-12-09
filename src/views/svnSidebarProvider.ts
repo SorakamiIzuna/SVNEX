@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { AiCommitService } from '../ai/aiService';
 import type { SvnRepositoryManager } from '../scm/repositoryManager';
 import type { NormalizedSvnEntry } from '../scm/repositoryModel';
 import { buildCompactFolderTree, type TreeEntryNode } from '../scm/treeBuilder';
@@ -58,6 +59,7 @@ interface SerializedRepository {
   revision?: number;
   message: string;
   isRefreshing: boolean;
+  isGeneratingCommit: boolean;
   hasLoadedStatus: boolean;
   error?: string;
   totalCount: number;
@@ -85,6 +87,9 @@ type WebviewInboundMessage =
   | { type: 'ready' }
   | { type: 'messageChanged'; wcRoot: string; value: string }
   | { type: 'commit'; wcRoot: string }
+  | { type: 'generateCommit'; wcRoot: string }
+  | { type: 'cancelGenerateCommit'; wcRoot: string }
+  | { type: 'selectRecentCommit'; wcRoot: string }
   | { type: 'selectRepo'; wcRoot: string }
   | { type: 'openItem'; wcRoot: string; fsPath: string; groupKind: SvnGroupKind }
   | { type: 'openFile'; fsPath: string }
@@ -214,6 +219,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
   constructor(
     private readonly manager: SvnRepositoryManager,
     private readonly workspaceState: vscode.Memento,
+    private readonly aiService?: AiCommitService,
   ) {
     this.viewMode = this.workspaceState.get<SidebarViewMode>(VIEW_MODE_STATE_KEY, 'list');
     void vscode.commands.executeCommand('setContext', 'svnex.viewMode', this.viewMode);
@@ -228,6 +234,13 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
         this.updateViewMetadata();
         this.postState();
       }),
+      ...(aiService
+        ? [
+            aiService.onDidChangeGeneratingState(() => {
+              this.postState();
+            }),
+          ]
+        : []),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('svnex.showIgnoredFiles')) {
           this.postState();
@@ -386,6 +399,30 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
         return;
       }
 
+      case 'generateCommit': {
+        const repo = this.manager.getRepositoryForPath(msg.wcRoot);
+        if (repo) {
+          this.manager.setActiveRepository(repo.wcRoot);
+          await vscode.commands.executeCommand('svnex.generateCommitMessage', repo);
+        }
+        return;
+      }
+
+      case 'cancelGenerateCommit': {
+        const repo = this.manager.getRepositoryForPath(msg.wcRoot);
+        await vscode.commands.executeCommand('svnex.cancelGenerateCommitMessage', repo);
+        return;
+      }
+
+      case 'selectRecentCommit': {
+        const repo = this.manager.getRepositoryForPath(msg.wcRoot);
+        if (repo) {
+          this.manager.setActiveRepository(repo.wcRoot);
+          await vscode.commands.executeCommand('svnex.selectRecentCommitMessage', repo);
+        }
+        return;
+      }
+
       case 'openItem': {
         const repo = this.manager.getRepositoryForPath(msg.wcRoot);
         const fileUri = vscode.Uri.file(msg.fsPath);
@@ -510,6 +547,7 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           revision: repo.getRevision(),
           message: repo.getCommitMessage(),
           isRefreshing: repo.isRefreshing(),
+          isGeneratingCommit: this.aiService?.isGenerating(repo.wcRoot) ?? false,
           hasLoadedStatus: repo.hasLoadedStatus(),
           error: repo.getLastError(),
           totalCount: repo.getTotalVisibleCount(),
@@ -640,13 +678,17 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
     .commit-box {
       padding: 8px 10px 6px;
     }
+    .input-wrapper {
+      position: relative;
+      margin-bottom: 6px;
+    }
     textarea {
       width: 100%;
       min-height: 54px;
       max-height: 150px;
       resize: vertical;
-      padding: 5px 8px;
-      margin-bottom: 6px;
+      padding: 5px 52px 5px 8px;
+      margin-bottom: 0;
       border-radius: 2px;
       border: 1px solid var(--vscode-input-border, transparent);
       background: var(--vscode-input-background);
@@ -658,6 +700,50 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
     }
     textarea:focus { border-color: var(--vscode-focusBorder); }
     textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
+    .input-inline-actions {
+      position: absolute;
+      top: 4px;
+      right: 5px;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--vscode-input-background);
+      border-radius: 3px;
+      padding: 1px;
+    }
+    .inline-action-btn {
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--vscode-input-foreground);
+      opacity: 0.78;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .inline-action-btn:hover:not(:disabled) {
+      opacity: 1;
+      background: var(--vscode-toolbar-hoverBackground);
+    }
+    .inline-action-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .inline-action-btn.generating {
+      opacity: 1;
+      color: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+    }
+    @keyframes svnex-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spin {
+      animation: svnex-spin 1s linear infinite;
+    }
 
     .status-banner {
       margin-top: 5px;
@@ -665,6 +751,10 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       color: var(--vscode-descriptionForeground);
     }
     .status-banner.error { color: var(--vscode-errorForeground); font-weight: 500; }
+    .status-banner.generating {
+      color: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+      font-weight: 500;
+    }
 
     .tree-container {
       padding-bottom: 6px;
@@ -854,6 +944,22 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
       acceptTheirs: () => svgEl(['M13 8H6', 'M9 4L5 8l4 4', 'M3 3v10']),
       check: () => svgEl('M3 8.5l3.2 3.2L13 4.8'),
       openFile: () => svgEl(['M4 2.5h5.2L12.5 5.8v7.7H4z', 'M9 2.5v3.5h3.5']),
+      sparkle: () =>
+        svgEl([
+          'M8 2l1.2 3.6L12.8 6.8l-3.6 1.2L8 11.6 6.8 8 3.2 6.8l3.6-1.2z',
+          'M12.6 10.6l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z',
+        ]),
+      spinner: () => {
+        const s = svgEl('M8 2.5A5.5 5.5 0 1 1 2.7 9.5');
+        s.classList.add('spin');
+        return s;
+      },
+      history: () =>
+        svgEl([
+          'M3.2 5.2H1.6V3.6',
+          'M2.1 5.2A6 6 0 1 1 2.9 11.4',
+          'M8 4.8V8l2.2 1.4',
+        ]),
     };
 
     function makeIconSlot(iconMeta, fallbackFactory) {
@@ -1242,6 +1348,11 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
 
           const c = repo.counts;
           const canCommit = c.staged > 0 && c.conflicts === 0;
+          const hasAnyPending =
+            c.staged > 0 || c.changes > 0 || c.conflicts > 0 || c.unversioned > 0 || c.missing > 0;
+
+          const inputWrap = document.createElement('div');
+          inputWrap.className = 'input-wrapper';
 
           const ta = document.createElement('textarea');
           ta.setAttribute('data-wc-root', repo.wcRoot);
@@ -1264,7 +1375,47 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
               vscode.postMessage({ type: 'commit', wcRoot: repo.wcRoot });
             }
           });
-          commitBox.appendChild(ta);
+          inputWrap.appendChild(ta);
+
+          const inlineActions = document.createElement('div');
+          inlineActions.className = 'input-inline-actions';
+
+          const genBtn = document.createElement('button');
+          genBtn.type = 'button';
+          genBtn.className = 'inline-action-btn' + (repo.isGeneratingCommit ? ' generating' : '');
+          if (repo.isGeneratingCommit) {
+            genBtn.title = 'Generating commit message... Click to cancel';
+            genBtn.appendChild(ICONS.spinner());
+            genBtn.addEventListener('click', () => {
+              vscode.postMessage({ type: 'cancelGenerateCommit', wcRoot: repo.wcRoot });
+            });
+          } else {
+            genBtn.disabled = !hasAnyPending;
+            genBtn.title = hasAnyPending
+              ? 'Generate Commit Message with AI (Gemini)'
+              : 'No pending changes to generate commit message';
+            genBtn.appendChild(ICONS.sparkle());
+            genBtn.addEventListener('click', () => {
+              if (!hasAnyPending) {
+                return;
+              }
+              vscode.postMessage({ type: 'generateCommit', wcRoot: repo.wcRoot });
+            });
+          }
+          inlineActions.appendChild(genBtn);
+
+          const historyBtn = document.createElement('button');
+          historyBtn.type = 'button';
+          historyBtn.className = 'inline-action-btn';
+          historyBtn.title = 'Select Recent Commit Message';
+          historyBtn.appendChild(ICONS.history());
+          historyBtn.addEventListener('click', () => {
+            vscode.postMessage({ type: 'selectRecentCommit', wcRoot: repo.wcRoot });
+          });
+          inlineActions.appendChild(historyBtn);
+
+          inputWrap.appendChild(inlineActions);
+          commitBox.appendChild(inputWrap);
 
           const commitBtn = document.createElement('button');
           commitBtn.type = 'button';
@@ -1287,8 +1438,12 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
           commitBox.appendChild(commitBtn);
 
           const banner = document.createElement('div');
-          banner.className = 'status-banner' + (repo.error || c.conflicts > 0 ? ' error' : '');
-          if (repo.error) {
+          banner.className =
+            'status-banner' +
+            (repo.error || c.conflicts > 0 ? ' error' : repo.isGeneratingCommit ? ' generating' : '');
+          if (repo.isGeneratingCommit) {
+            banner.textContent = 'Generating commit message...';
+          } else if (repo.error) {
             banner.textContent = 'SVN error: ' + repo.error;
           } else if (c.conflicts > 0) {
             banner.textContent = c.conflicts + ' conflict(s) — resolve before commit';
@@ -1423,6 +1578,12 @@ export class SvnSidebarProvider implements vscode.WebviewViewProvider, vscode.Di
     window.addEventListener('message', (event) => {
       const payload = event.data;
       if (payload.type === 'syncMessage') {
+        if (currentState && Array.isArray(currentState.repos)) {
+          const targetRepo = currentState.repos.find((r) => r.wcRoot === payload.wcRoot);
+          if (targetRepo) {
+            targetRepo.message = payload.value;
+          }
+        }
         const matchingTa = Array.from(document.querySelectorAll('textarea[data-wc-root]')).find(
           (el) => el.getAttribute('data-wc-root') === payload.wcRoot,
         );

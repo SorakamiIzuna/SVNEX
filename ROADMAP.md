@@ -110,18 +110,18 @@ src/
 ---
 
 ### Phase 2 — Auto Generate Commit (Ưu tiên Gemini) & Hoàn thiện UX
-- [ ] **Nút `✨` trên `scm/inputBox`:**
+- [x] **Nút `✨` trên `scm/inputBox`:**
   - Bấm để tự sinh commit message điền thẳng vào ô nhập, có trạng thái loading và hỗ trợ hủy ngang (`CancellationToken`).
-- [ ] **Tích hợp Gemini (`@google/genai`):**
+- [x] **Tích hợp Gemini (`@google/genai`):**
   - Command thiết lập/xóa **Gemini API Key** lưu bảo mật trong `context.secrets` (`SecretStorage`).
   - Settings: chọn Gemini model (mặc định nhanh/chi phí thấp như `gemini-2.5-flash`, cho phép chọn/nhập model khác), chọn ngôn ngữ commit (Tiếng Việt / Tiếng Anh), format (Conventional Commits `feat`, `fix`, `refactor`... hoặc plain summary), và `customInstructions`.
   - Xử lý thông minh khi thiếu key / sai key / hết quota / mất mạng (hiện thông báo kèm nút mở nhanh hộp thoại nhập key).
   - Optional fallback: tự thử `vscode.lm.selectChatModels()` nếu người dùng chưa cấu hình Gemini Key nhưng IDE đang chạy có sẵn model.
-- [ ] **Tiền xử lý Diff (`DiffPreparer`):**
+- [x] **Tiền xử lý Diff (`DiffPreparer`):**
   - Ưu tiên lấy diff của `Staged Changes` (nếu rỗng thì lấy `Changes`).
   - Lọc bỏ file binary, lockfile (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`...), file build/minified.
   - Cắt ngắn diff theo token/line budget nhưng luôn đính kèm danh sách đầy đủ từ `svn status` để Gemini không thiếu ngữ cảnh.
-- [ ] **Cải thiện UX:**
+- [x] **Cải thiện UX:**
   - Lưu lịch sử các commit message gần đây để chọn lại nhanh.
   - Xử lý prompt nhập thông tin đăng nhập nếu SVN báo lỗi auth ở chế độ `--non-interactive`.
 

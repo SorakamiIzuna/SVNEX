@@ -1,6 +1,10 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { AiCommitService } from '../ai/aiService';
+import type { CommitHistoryStore } from '../ai/commitHistory';
+import type { GeminiProvider } from '../ai/geminiProvider';
+import { AiGenerationError } from '../ai/types';
 import type { SvnRepositoryManager } from '../scm/repositoryManager';
 import {
   type SmartCommitMode,
@@ -13,8 +17,17 @@ import {
   formatSvnIgnorePattern,
 } from '../scm/svnIgnore';
 import { SvnRepository } from '../scm/svnRepository';
+import type { SvnAuthManager } from '../svn/svnAuth';
+import { extractSvnAuthRealm } from '../svn/svnRunner';
 import type { TortoiseCommand, TortoiseLauncher } from '../svn/tortoiseLauncher';
 import { SvnCommandError, type SvnResolveAccept } from '../svn/types';
+
+export interface ScmCommandServices {
+  aiService: AiCommitService;
+  geminiProvider: GeminiProvider;
+  commitHistory: CommitHistoryStore;
+  authManager: SvnAuthManager;
+}
 
 function extractResourceUris(firstArg: unknown, restArgs: unknown[]): vscode.Uri[] {
   const uris: vscode.Uri[] = [];
@@ -114,6 +127,7 @@ async function handleCommandError(
   error: unknown,
   repo?: SvnRepository,
   output?: vscode.OutputChannel,
+  authManager?: SvnAuthManager,
 ): Promise<void> {
   if (error instanceof SvnCommandError) {
     if (error.code === 'CANCELLED') {
@@ -128,6 +142,36 @@ async function handleCommandError(
       );
       if (action === 'Open Settings') {
         await vscode.commands.executeCommand('workbench.action.openSettings', 'svnex');
+      } else if (action === 'Show Output') {
+        output?.show(true);
+      }
+      return;
+    }
+
+    if (error.code === 'AUTH_REQUIRED') {
+      const action = await vscode.window.showErrorMessage(
+        'SVN authentication required or failed.',
+        ...(authManager ? ['Enter Credentials'] : []),
+        'Show Output',
+      );
+      if (action === 'Enter Credentials' && authManager) {
+        const realm = extractSvnAuthRealm(error.stderr);
+        await authManager.promptUserForCredentials(repo?.wcRoot ?? 'svn', realm, true);
+      } else if (action === 'Show Output') {
+        output?.show(true);
+      }
+      return;
+    }
+
+    if (error.code === 'SSL_UNTRUSTED') {
+      const tortoiseOption = process.platform === 'win32' && repo ? ['Open TortoiseSVN Log'] : [];
+      const action = await vscode.window.showErrorMessage(
+        'SVN server SSL certificate verification failed. Accept the certificate via TortoiseSVN or svn CLI first.',
+        ...tortoiseOption,
+        'Show Output',
+      );
+      if (action === 'Open TortoiseSVN Log' && repo) {
+        await vscode.commands.executeCommand('svnex.tortoiseLog', repo);
       } else if (action === 'Show Output') {
         output?.show(true);
       }
@@ -294,16 +338,114 @@ async function pickBranchOrTagUrl(
 }
 
 /**
- * Registers all Phase 1 Source Control and TortoiseSVN quick-launch commands.
+ * Registers Source Control, AI Commit Generation, Auth, and TortoiseSVN quick-launch commands.
  */
 export function registerScmCommands(
   context: vscode.ExtensionContext,
   manager: SvnRepositoryManager,
   tortoiseLauncher: TortoiseLauncher,
   output: vscode.OutputChannel,
+  services: ScmCommandServices,
 ): void {
   const register = (id: string, handler: (...args: unknown[]) => unknown) => {
     context.subscriptions.push(vscode.commands.registerCommand(id, handler));
+  };
+
+  const showError = (error: unknown, repo?: SvnRepository) =>
+    handleCommandError(error, repo, output, services.authManager);
+
+  const handleAiGenerationError = async (error: unknown, repo: SvnRepository): Promise<void> => {
+    if (error instanceof AiGenerationError) {
+      if (error.code === 'CANCELLED') {
+        return;
+      }
+      if (error.code === 'NO_CHANGES') {
+        void vscode.window.showInformationMessage(error.message);
+        return;
+      }
+      if (error.code === 'MISSING_API_KEY') {
+        const action = await vscode.window.showWarningMessage(
+          error.message,
+          'Set Gemini API Key',
+          'Open AI Settings',
+        );
+        if (action === 'Set Gemini API Key') {
+          const saved = await vscode.commands.executeCommand<boolean>('svnex.setGeminiApiKey');
+          if (saved) {
+            await vscode.commands.executeCommand('svnex.generateCommitMessage', repo);
+          }
+        } else if (action === 'Open AI Settings') {
+          await vscode.commands.executeCommand('workbench.action.openSettings', 'svnex.ai');
+        }
+        return;
+      }
+      if (error.code === 'INVALID_API_KEY') {
+        const action = await vscode.window.showErrorMessage(
+          error.message,
+          'Set Gemini API Key',
+          'Clear Key',
+          'Open AI Settings',
+        );
+        if (action === 'Set Gemini API Key') {
+          const saved = await vscode.commands.executeCommand<boolean>('svnex.setGeminiApiKey');
+          if (saved) {
+            await vscode.commands.executeCommand('svnex.generateCommitMessage', repo);
+          }
+        } else if (action === 'Clear Key') {
+          await vscode.commands.executeCommand('svnex.clearGeminiApiKey');
+        } else if (action === 'Open AI Settings') {
+          await vscode.commands.executeCommand('workbench.action.openSettings', 'svnex.ai');
+        }
+        return;
+      }
+      if (error.code === 'QUOTA_EXCEEDED') {
+        const action = await vscode.window.showWarningMessage(
+          error.message,
+          'Open AI Settings',
+          'Set Gemini API Key',
+        );
+        if (action === 'Open AI Settings') {
+          await vscode.commands.executeCommand(
+            'workbench.action.openSettings',
+            'svnex.ai.geminiModel',
+          );
+        } else if (action === 'Set Gemini API Key') {
+          await vscode.commands.executeCommand('svnex.setGeminiApiKey');
+        }
+        return;
+      }
+      if (error.code === 'MODEL_NOT_FOUND') {
+        const action = await vscode.window.showErrorMessage(error.message, 'Open AI Settings');
+        if (action === 'Open AI Settings') {
+          await vscode.commands.executeCommand(
+            'workbench.action.openSettings',
+            'svnex.ai.geminiModel',
+          );
+        }
+        return;
+      }
+      if (error.code === 'NETWORK_ERROR') {
+        const action = await vscode.window.showErrorMessage(error.message, 'Retry', 'Show Output');
+        if (action === 'Retry') {
+          await vscode.commands.executeCommand('svnex.generateCommitMessage', repo);
+        } else if (action === 'Show Output') {
+          output.show(true);
+        }
+        return;
+      }
+
+      const action = await vscode.window.showErrorMessage(error.message, 'Show Output');
+      if (action === 'Show Output') {
+        output.show(true);
+      }
+      return;
+    }
+
+    const msg = error instanceof Error ? error.message : String(error);
+    const action = await vscode.window.showErrorMessage(`AI Error: ${msg}`, 'Show Output');
+    if (action === 'Show Output') {
+      output.show(true);
+    }
   };
 
   register('svnex.focusSidebar', async () => {
@@ -372,7 +514,7 @@ export function registerScmCommands(
       try {
         await repo.stage(paths);
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   });
@@ -384,7 +526,7 @@ export function registerScmCommands(
       try {
         await repo.unstage(paths);
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   });
@@ -421,7 +563,7 @@ export function registerScmCommands(
         await repo.stageAll();
       }
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -433,7 +575,7 @@ export function registerScmCommands(
     try {
       await repo.unstageAll();
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -462,7 +604,7 @@ export function registerScmCommands(
           await vscode.window.showTextDocument(doc);
         }
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   });
@@ -497,7 +639,7 @@ export function registerScmCommands(
       try {
         await repo.add(paths);
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   });
@@ -529,7 +671,7 @@ export function registerScmCommands(
       try {
         await repo.delete(paths);
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   });
@@ -558,7 +700,7 @@ export function registerScmCommands(
       try {
         await repo.revert(paths);
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   });
@@ -611,7 +753,7 @@ export function registerScmCommands(
         await repo.revertAll();
       }
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -690,9 +832,10 @@ export function registerScmCommands(
           await repo.commit(message, targets, token);
         },
       );
+      await services.commitHistory.recordMessage(repo.wcRoot, message);
       void vscode.window.showInformationMessage(`SVN: Committed ${targets.length} item(s).`);
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -721,7 +864,7 @@ export function registerScmCommands(
         void vscode.window.showInformationMessage(`SVN: ${lastLine}`);
       }
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -744,7 +887,7 @@ export function registerScmCommands(
       );
       void vscode.window.showInformationMessage('SVN: Cleanup completed.');
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -786,7 +929,7 @@ export function registerScmCommands(
         cwd: repo?.wcRoot,
       });
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   };
 
@@ -895,7 +1038,7 @@ export function registerScmCommands(
         void vscode.window.showInformationMessage(`SVN: Working copy is up to date${headText}.`);
       }
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -1069,7 +1212,7 @@ export function registerScmCommands(
           `SVN: Resolved ${paths.length} item(s) (${accept}).`,
         );
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   };
@@ -1125,7 +1268,7 @@ export function registerScmCommands(
           );
         }
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     }
   });
@@ -1153,7 +1296,7 @@ export function registerScmCommands(
           copyFromRev: typeof copyFromRevArg === 'number' ? copyFromRevArg : undefined,
         });
       } catch (error) {
-        await handleCommandError(error, repo, output);
+        await showError(error, repo);
       }
     },
   );
@@ -1231,7 +1374,7 @@ export function registerScmCommands(
         await vscode.commands.executeCommand('workbench.view.extension.svnex');
       }
     } catch (error) {
-      await handleCommandError(error, undefined, output);
+      await showError(error);
     }
   });
 
@@ -1268,7 +1411,7 @@ export function registerScmCommands(
         void vscode.window.showInformationMessage(`SVN: Switched to ${picked.label}.`);
       }
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -1401,7 +1544,7 @@ export function registerScmCommands(
         );
       }
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
     }
   });
 
@@ -1526,7 +1669,188 @@ export function registerScmCommands(
         }
       }
     } catch (error) {
-      await handleCommandError(error, repo, output);
+      await showError(error, repo);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Phase 2 Commands: AI Commit Generation, Gemini Key, History & Auth
+  // ---------------------------------------------------------------------------
+
+  register('svnex.setGeminiApiKey', async (): Promise<boolean> => {
+    const hasExisting = await services.geminiProvider.hasApiKey();
+    const entered = await vscode.window.showInputBox({
+      title: 'SVNEX: Set Gemini API Key',
+      prompt: hasExisting
+        ? 'Enter a new Google Gemini API Key to replace the stored key (saved in SecretStorage).'
+        : 'Enter your Google Gemini API Key (from Google AI Studio). Stored securely in VS Code SecretStorage.',
+      placeHolder: 'AIza...',
+      password: true,
+      ignoreFocusOut: true,
+      validateInput: (val) =>
+        val.trim()
+          ? null
+          : 'API key cannot be empty (use "SVNEX AI: Clear Gemini API Key" to remove)',
+    });
+
+    if (entered === undefined || !entered.trim()) {
+      return false;
+    }
+
+    await services.geminiProvider.setApiKey(entered.trim());
+    void vscode.window.showInformationMessage(
+      'SVNEX: Gemini API Key saved securely in SecretStorage.',
+    );
+    return true;
+  });
+
+  register('svnex.clearGeminiApiKey', async () => {
+    await services.geminiProvider.clearApiKey();
+    void vscode.window.showInformationMessage('SVNEX: Gemini API Key cleared from SecretStorage.');
+  });
+
+  register('svnex.clearSvnCredentials', async () => {
+    const cleared = await services.authManager.clearAllStoredCredentials();
+    void vscode.window.showInformationMessage(
+      cleared > 0
+        ? `SVNEX: Cleared ${cleared} saved SVN credential(s).`
+        : 'SVNEX: No saved SVN credentials to clear.',
+    );
+  });
+
+  register('svnex.cancelGenerateCommitMessage', (arg?: unknown) => {
+    const repo = manager.resolveFromContext(arg);
+    services.aiService.cancelGeneration(repo?.wcRoot);
+  });
+
+  register('svnex.generateCommitMessage', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    manager.setActiveRepository(repo.wcRoot);
+
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.SourceControl,
+          title: `SVNEX: Generating commit message (${path.basename(repo.wcRoot)})...`,
+          cancellable: true,
+        },
+        async (_progress, token) => {
+          const outcome = await services.aiService.generateForRepository(repo, token);
+          if (!token.isCancellationRequested) {
+            repo.setCommitMessage(outcome.message);
+          }
+        },
+      );
+    } catch (error) {
+      await handleAiGenerationError(error, repo);
+    }
+  });
+
+  register('svnex.selectRecentCommitMessage', async (arg?: unknown) => {
+    const repo = await manager.pickRepository(arg);
+    if (!repo) {
+      await vscode.window.showInformationMessage('No SVN working copy found in workspace.');
+      return;
+    }
+
+    type HistoryPickItem = vscode.QuickPickItem & {
+      message?: string;
+      action?: 'loadLog' | 'clear';
+    };
+
+    const recent = services.commitHistory.getMessages(repo.wcRoot);
+    const items: HistoryPickItem[] = recent.map((msg) => {
+      const lines = msg.split(/\r?\n/);
+      const firstLine = lines[0] ?? msg;
+      const isMultiline = lines.length > 1;
+      return {
+        label: firstLine,
+        description: isMultiline ? `(${lines.length} lines)` : undefined,
+        detail: isMultiline ? msg : undefined,
+        message: msg,
+      };
+    });
+
+    items.push({
+      label: '$(cloud-download) Load recent messages from SVN log...',
+      description: 'Fetch last 15 repository commits',
+      action: 'loadLog',
+    });
+
+    if (recent.length > 0) {
+      items.push({
+        label: '$(trash) Clear recent commit history',
+        action: 'clear',
+      });
+    }
+
+    const picked = await vscode.window.showQuickPick(items, {
+      title: `Recent Commit Messages (${path.basename(repo.wcRoot)})`,
+      placeHolder:
+        recent.length > 0
+          ? 'Select a previous commit message to insert into the Commit box'
+          : 'No local commits recorded yet — you can load messages from SVN log',
+    });
+
+    if (!picked) {
+      return;
+    }
+
+    if (picked.action === 'clear') {
+      await services.commitHistory.clearMessages(repo.wcRoot);
+      void vscode.window.showInformationMessage('SVNEX: Cleared recent commit message history.');
+      return;
+    }
+
+    if (picked.action === 'loadLog') {
+      try {
+        const { entries } = await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Window,
+            title: 'SVN: Loading recent commit messages...',
+          },
+          () => repo.getLog(15),
+        );
+        const logItems = entries
+          .map((e) => ({ entry: e, msg: e.message.trim() }))
+          .filter((item) => item.msg.length > 0)
+          .map((item) => {
+            const firstLine = item.msg.split(/\r?\n/)[0] ?? item.msg;
+            return {
+              label: firstLine,
+              description: `r${item.entry.revision}${item.entry.author ? ` • ${item.entry.author}` : ''}`,
+              detail: item.msg.includes('\n') ? item.msg : undefined,
+              message: item.msg,
+            };
+          });
+
+        if (logItems.length === 0) {
+          void vscode.window.showInformationMessage(
+            'No non-empty commit messages found in SVN log.',
+          );
+          return;
+        }
+
+        const chosen = await vscode.window.showQuickPick(logItems, {
+          title: `SVN Log Messages (${path.basename(repo.wcRoot)})`,
+          placeHolder: 'Select a commit message to reuse',
+        });
+        if (chosen) {
+          repo.setCommitMessage(chosen.message);
+        }
+      } catch (error) {
+        await showError(error, repo);
+      }
+      return;
+    }
+
+    if (picked.message) {
+      repo.setCommitMessage(picked.message);
     }
   });
 }

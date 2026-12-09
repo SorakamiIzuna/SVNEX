@@ -1,8 +1,13 @@
 import * as vscode from 'vscode';
+import { AiCommitService } from './ai/aiService';
+import { CommitHistoryStore } from './ai/commitHistory';
+import { DEFAULT_GEMINI_MODEL, GeminiProvider } from './ai/geminiProvider';
+import { VscodeLmProvider } from './ai/vscodeLmProvider';
 import { registerScmCommands } from './commands/scmCommands';
 import { SVN_BASE_SCHEME, SVN_EMPTY_SCHEME, SvnContentProvider } from './scm/contentProvider';
 import { SvnFileDecorationProvider } from './scm/decorationProvider';
 import { SvnRepositoryManager } from './scm/repositoryManager';
+import { SvnAuthManager } from './svn/svnAuth';
 import { SvnExecutableFinder, findWorkingCopyRoot } from './svn/svnFinder';
 import { parseSingleSvnInfoXml } from './svn/svnParser';
 import { SvnRunner } from './svn/svnRunner';
@@ -38,6 +43,7 @@ function readConfiguration(): ExtensionConfiguration {
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const output = vscode.window.createOutputChannel('SVNEX');
   const finder = new SvnExecutableFinder();
+  const authManager = new SvnAuthManager(context.secrets, context.workspaceState, output);
 
   let cachedSvnPath: string | null | undefined;
   let cachedTortoisePath: string | null | undefined;
@@ -64,7 +70,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     defaultTimeoutMs: readConfiguration().commandTimeoutMs,
     logger: output,
     debugLogging: () => readConfiguration().enableDebugLogging,
+    onAuthRequired: (challenge) => authManager.handleAuthChallenge(challenge),
   });
+
+  const geminiProvider = new GeminiProvider(context.secrets, () =>
+    vscode.workspace.getConfiguration('svnex.ai').get<string>('geminiModel', DEFAULT_GEMINI_MODEL),
+  );
+  const vscodeLmProvider = new VscodeLmProvider();
+  const aiService = new AiCommitService(runner, geminiProvider, vscodeLmProvider, output);
+  const commitHistory = new CommitHistoryStore(context.workspaceState);
 
   const tortoiseLauncher = new TortoiseLauncher(async () => {
     if (cachedTortoisePath !== undefined) {
@@ -88,7 +102,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     output,
   );
 
-  const sidebarProvider = new SvnSidebarProvider(repositoryManager, context.workspaceState);
+  const sidebarProvider = new SvnSidebarProvider(
+    repositoryManager,
+    context.workspaceState,
+    aiService,
+  );
   const graphViewProvider = new GraphWebviewProvider(repositoryManager);
 
   // Register sidebar webview providers immediately so UI views are never left blank
@@ -114,7 +132,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
   const timelineDisposable = registerSvnTimelineProvider(repositoryManager, output);
 
-  registerScmCommands(context, repositoryManager, tortoiseLauncher, output);
+  void vscode.commands.executeCommand('setContext', 'svnex.generatingCommit', false);
+  registerScmCommands(context, repositoryManager, tortoiseLauncher, output, {
+    aiService,
+    geminiProvider,
+    commitHistory,
+    authManager,
+  });
 
   const setListCmd = vscode.commands.registerCommand('svnex.setViewAsList', () =>
     sidebarProvider.setViewMode('list'),
@@ -211,6 +235,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     contentProvider,
     decorationProvider,
     repositoryManager,
+    aiService,
     sidebarProvider,
     graphViewProvider,
     sidebarViewRegistration,

@@ -89,7 +89,11 @@ export class StatusBarController implements vscode.Disposable {
         lines.push(`Last checked: ${formatRelativeTime(lastChecked)}`);
       }
       if (remoteErr) {
-        lines.push(`Last check failed: ${remoteErr}`);
+        if (/E170001|E215004|Authentication failed|Authentication realm/i.test(remoteErr)) {
+          lines.push('Authentication required — click Sync to sign in');
+        } else {
+          lines.push(`Last check failed: ${remoteErr}`);
+        }
       }
       lines.push('Click to check incoming revisions (`svn status -u`)');
       this.syncItem.tooltip = lines.join('\n');

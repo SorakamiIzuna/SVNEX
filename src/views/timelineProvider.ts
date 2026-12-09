@@ -149,7 +149,7 @@ export class SvnTimelineProvider implements VscodeTimelineProviderLike, vscode.D
 
     try {
       const [{ entries, info }, initialRepoPath] = await Promise.all([
-        repo.getFileLog(uri.fsPath, limit, startRevision, token),
+        repo.getFileLog(uri.fsPath, limit, startRevision, token, false),
         repo.getFileRepoPath(uri.fsPath),
       ]);
 

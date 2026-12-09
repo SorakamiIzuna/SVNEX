@@ -506,6 +506,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
           mode: 'read',
           timeoutMs: STATUS_TIMEOUT_MS,
           token: options?.token,
+          allowAuthPrompt: options?.silent ? false : true,
         });
         const parsed = parseSvnStatusXml(result.stdout);
         const summary = extractIncomingEntries(parsed);
@@ -847,6 +848,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     limit = 25,
     startRevision?: number,
     token?: vscode.CancellationToken,
+    allowAuthPrompt = true,
   ): Promise<{ entries: SvnLogEntry[]; info: SvnInfoResult | null }> {
     if (!this.model.getInfo()) {
       try {
@@ -854,6 +856,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
           cwd: this.wcRoot,
           mode: 'read',
           token,
+          allowAuthPrompt,
         });
         this.model.updateInfo(parseSingleSvnInfoXml(infoRes.stdout));
       } catch {
@@ -869,6 +872,7 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
         mode: 'read',
         timeoutMs: STATUS_TIMEOUT_MS,
         token,
+        allowAuthPrompt,
       },
     );
 
@@ -956,30 +960,35 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
     };
   }
 
-  async blameFile(fsPath: string, token?: vscode.CancellationToken): Promise<SvnBlameLine[]> {
+  async blameFile(
+    fsPath: string,
+    token ?: vscode.CancellationToken,
+    allowAuthPrompt = true,
+  ): Promise < SvnBlameLine[] > {
     const result = await this.runner.run(['blame', '--xml', escapeSvnPegPath(fsPath)], {
       cwd: this.wcRoot,
       mode: 'read',
       timeoutMs: 15_000,
       token,
+      allowAuthPrompt,
     });
     return parseSvnBlameXml(result.stdout);
   }
 
-  async getFileRepoPath(fsPath: string): Promise<string | null> {
-    let info = this.model.getInfo();
-    if (!info) {
-      const infoRes = await this.runner.run(['info', '--xml', this.wcRoot], {
-        cwd: this.wcRoot,
-        mode: 'read',
-      });
-      info = parseSingleSvnInfoXml(infoRes.stdout);
-      this.model.updateInfo(info);
-    }
+  async getFileRepoPath(fsPath: string): Promise < string | null > {
+      let info = this.model.getInfo();
+      if(!info) {
+        const infoRes = await this.runner.run(['info', '--xml', this.wcRoot], {
+          cwd: this.wcRoot,
+          mode: 'read',
+        });
+        info = parseSingleSvnInfoXml(infoRes.stdout);
+        this.model.updateInfo(info);
+      }
 
     const repoRoot = info?.repositoryRoot;
-    const wcUrl = info?.url;
-    if (!repoRoot || !wcUrl || !wcUrl.startsWith(repoRoot)) {
+      const wcUrl = info?.url;
+      if(!repoRoot || !wcUrl || !wcUrl.startsWith(repoRoot)) {
       return null;
     }
 
@@ -1420,8 +1429,8 @@ export class SvnRepository implements vscode.QuickDiffProvider, vscode.Disposabl
         }),
         includeInfo
           ? this.runner
-              .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
-              .catch(() => null)
+            .run(['info', '--xml', this.wcRoot], { cwd: this.wcRoot, mode: 'read' })
+            .catch(() => null)
           : Promise.resolve(null),
       ]);
 

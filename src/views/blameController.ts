@@ -195,7 +195,7 @@ export class SvnBlameController implements vscode.Disposable {
     }
 
     try {
-      const lines = await repo.blameFile(fsPath, token);
+      const lines = await repo.blameFile(fsPath, token, false);
       if (token.isCancellationRequested) {
         return null;
       }
