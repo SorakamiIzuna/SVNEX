@@ -5,6 +5,7 @@
     <DisplayName>SVNEX - SVN Source Control</DisplayName>
     <Description xml:space="preserve">Modern Apache Subversion (SVN) Source Control integration for Visual Studio with Git-style staging, native WPF Commit Graph, Line Blame, Gemini AI commit message generation, and TortoiseSVN quick actions.</Description>
     <MoreInfo>https://github.com/SorakamiIzuna/SVNEX</MoreInfo>
+    <License>LICENSE.txt</License>
     <Icon>Resources\svnex-icon.png</Icon>
     <Tags>svn, subversion, tortoisesvn, source control, scm, gemini, commit</Tags>
   </Metadata>

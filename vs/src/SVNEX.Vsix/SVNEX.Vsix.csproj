@@ -104,6 +104,9 @@
     </VSCTCompile>
   </ItemGroup>
   <ItemGroup>
+    <Content Include="LICENSE.txt">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
     <Content Include="Resources\svnex-icon.png">
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>

@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json.schemastore.org/vsix-publish",
+  "categories": [
+    "Source Control"
+  ],
+  "identity": {
+    "internalName": "SVNEX-VisualStudio"
+  },
+  "overview": "OVERVIEW.md",
+  "priceCategory": "free",
+  "publisher": "Zafkiel",
+  "private": false,
+  "qna": true,
+  "repo": "https://github.com/SorakamiIzuna/SVNEX"
+}
