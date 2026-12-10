@@ -62,7 +62,7 @@ clean-vsc:
 	$(MAKE) -C vsc clean
 
 build-vs:
-	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Restore,Build /p:Configuration=Release /m /v:minimal
+	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Restore,Rebuild /p:Configuration=Release /m /nr:false /v:minimal
 
 test-vs:
 	dotnet test vs\tests\SVNEX.Core.Tests\SVNEX.Core.Tests.csproj --configuration Release --verbosity minimal
@@ -71,7 +71,7 @@ install-vs:
 	$(VSIXINSTALLER) vs\src\SVNEX.Vsix\bin\Release\SVNEX.Vsix.vsix
 
 clean-vs:
-	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Clean /p:Configuration=Release /v:minimal
+	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Clean /p:Configuration=Release /nr:false /v:minimal
 
 build: build-vsc build-vs
 

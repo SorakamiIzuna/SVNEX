@@ -14,7 +14,7 @@ using Task = System.Threading.Tasks.Task;
 namespace SVNEX.Vsix
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [InstalledProductRegistration("SVNEX", "SVN Source Control Integration", "0.1.0")]
+    [InstalledProductRegistration("SVNEX", "SVN Source Control Integration", "0.1.1")]
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [ProvideToolWindow(typeof(WorkingCopyToolWindow.Pane), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
     [ProvideToolWindow(typeof(CommitGraphToolWindow.Pane), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
