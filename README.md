@@ -25,7 +25,7 @@ dotnet test vs\tests\SVNEX.Core.Tests\SVNEX.Core.Tests.csproj --configuration Re
 & "C:\Program Files\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe" vs\SVNEX.VisualStudio.sln /t:Restore,Build /p:Configuration=Release /m
 ```
 
-Or run targets from the root [Makefile](Makefile) (`make vsc-check`, `make vs-test`, `make vs-build`, `make check`).
+Or run targets from the root [Makefile](Makefile) (`make build-vsc`, `make build-vs`, `make test-vsc`, `make test-vs`, `make build`, `make check`).
 
 ## License
 

@@ -3,73 +3,78 @@
 ifeq ($(OS),Windows_NT)
 	NPM := npm.cmd
 	NPX := npx.cmd
-	MSBUILD := "C:/Program Files/Microsoft Visual Studio/18/Enterprise/MSBuild/Current/Bin/MSBuild.exe"
-	VSIXINSTALLER := "C:/Program Files/Microsoft Visual Studio/18/Enterprise/Common7/IDE/VSIXInstaller.exe"
+	MSBUILD := "C:\Program Files\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+	VSIXINSTALLER := "C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\VSIXInstaller.exe"
 else
 	NPM := npm
 	NPX := npx
 endif
 
-.PHONY: help vsc-setup vsc-dev vsc-watch vsc-bundle vsc-build vsc-test vsc-check vsc-install vsc-clean vs-build vs-test vs-install vs-clean check
+.PHONY: help setup-vsc dev-vsc watch-vsc bundle-vsc build-vsc test-vsc check-vsc install-vsc clean-vsc build-vs test-vs install-vs clean-vs build test check
 
 help:
 	@echo SVNEX Monorepo Commands:
-	@echo   --- VS Code / Antigravity (vsc/) ---
-	@echo   make vsc-setup    - Install npm dependencies in vsc/
-	@echo   make vsc-dev      - Fast dev JS bundle in vsc/build
-	@echo   make vsc-watch    - Watch vsc/src and rebuild on save
-	@echo   make vsc-bundle   - Production JS bundle in vsc/build/extension.js
-	@echo   make vsc-build    - Build VS Code .vsix in vsc/build/
-	@echo   make vsc-test     - Run Vitest suite in vsc/
-	@echo   make vsc-check    - Format check, typecheck, lint, test, and package vsc/
-	@echo   make vsc-install  - Package and install dev VSIX to VS Code
-	@echo   make vsc-clean    - Clean vsc/ build artifacts
-	@echo.
-	@echo   --- Visual Studio IDE (vs/) ---
-	@echo   make vs-build     - Build Release .vsix in vs/src/SVNEX.Vsix/bin/Release/
-	@echo   make vs-test      - Run xUnit unit & integration tests in vs/
-	@echo   make vs-install   - Launch VSIXInstaller for Visual Studio
-	@echo   make vs-clean     - Clean vs/ build outputs
-	@echo.
+	@echo   [VS Code / Antigravity - vsc/]
+	@echo   make setup-vsc    - Install npm dependencies in vsc/
+	@echo   make dev-vsc      - Fast dev JS bundle in vsc/build
+	@echo   make watch-vsc    - Watch vsc/src and rebuild on save
+	@echo   make bundle-vsc   - Production JS bundle in vsc/build/extension.js
+	@echo   make build-vsc    - Build VS Code .vsix in vsc/build/
+	@echo   make test-vsc     - Run Vitest suite in vsc/
+	@echo   make check-vsc    - Format check, typecheck, lint, test, and package vsc/
+	@echo   make install-vsc  - Package and install dev VSIX to VS Code
+	@echo   make clean-vsc    - Clean vsc/ build artifacts
+	@echo   [Visual Studio IDE - vs/]
+	@echo   make build-vs     - Build Release .vsix in vs/src/SVNEX.Vsix/bin/Release/
+	@echo   make test-vs      - Run xUnit unit and integration tests in vs/
+	@echo   make install-vs   - Launch VSIXInstaller for Visual Studio
+	@echo   make clean-vs     - Clean vs/ build outputs
+	@echo   [Combined]
+	@echo   make build        - Build both vsc/ and vs/
+	@echo   make test         - Run tests for both vsc/ and vs/
 	@echo   make check        - Run full check for both vsc/ and vs/
 
-vsc-setup:
+setup-vsc:
 	$(MAKE) -C vsc setup
 
-vsc-dev:
+dev-vsc:
 	$(MAKE) -C vsc dev
 
-vsc-watch:
+watch-vsc:
 	$(MAKE) -C vsc watch
 
-vsc-bundle:
+bundle-vsc:
 	$(MAKE) -C vsc bundle
 
-vsc-build:
+build-vsc:
 	$(MAKE) -C vsc build
 
-vsc-test:
+test-vsc:
 	$(MAKE) -C vsc test
 
-vsc-check:
+check-vsc:
 	$(MAKE) -C vsc check
 
-vsc-install:
+install-vsc:
 	$(MAKE) -C vsc install
 
-vsc-clean:
+clean-vsc:
 	$(MAKE) -C vsc clean
 
-vs-build:
-	$(MSBUILD) vs/SVNEX.VisualStudio.sln /t:Restore,Build /p:Configuration=Release /m /v:minimal
+build-vs:
+	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Restore,Build /p:Configuration=Release /m /v:minimal
 
-vs-test:
-	dotnet test vs/tests/SVNEX.Core.Tests/SVNEX.Core.Tests.csproj --configuration Release --verbosity minimal
+test-vs:
+	dotnet test vs\tests\SVNEX.Core.Tests\SVNEX.Core.Tests.csproj --configuration Release --verbosity minimal
 
-vs-install:
-	$(VSIXINSTALLER) vs/src/SVNEX.Vsix/bin/Release/SVNEX.Vsix.vsix
+install-vs:
+	$(VSIXINSTALLER) vs\src\SVNEX.Vsix\bin\Release\SVNEX.Vsix.vsix
 
-vs-clean:
-	$(MSBUILD) vs/SVNEX.VisualStudio.sln /t:Clean /p:Configuration=Release /v:minimal
+clean-vs:
+	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Clean /p:Configuration=Release /v:minimal
 
-check: vsc-check vs-test vs-build
+build: build-vsc build-vs
+
+test: test-vsc test-vs
+
+check: check-vsc test-vs build-vs
