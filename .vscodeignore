@@ -13,6 +13,7 @@ eslint.config.mjs
 Makefile
 ROADMAP.md
 **/*.ts
+**/*.map
 *.vsix
 build/*.vsix
 !build/*.js
