@@ -20,6 +20,7 @@ namespace SVNEX.Vsix.Editor
     [MarginContainer(PredefinedMarginNames.Top)]
     [ContentType("text")]
     [TextViewRole(PredefinedTextViewRoles.Document)]
+    [TextViewRole(PredefinedTextViewRoles.Editable)]
     internal sealed class SvnConflictMarginProvider : IWpfTextViewMarginProvider
     {
         public const string MarginName = "SVNEXConflictMargin";

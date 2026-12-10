@@ -239,6 +239,7 @@ namespace SVNEX.Vsix.Editor
     [Export(typeof(ILineTransformSourceProvider))]
     [ContentType("text")]
     [TextViewRole(PredefinedTextViewRoles.Document)]
+    [TextViewRole(PredefinedTextViewRoles.Editable)]
     internal sealed class SvnConflictLineTransformSourceProvider : ILineTransformSourceProvider
     {
         public ILineTransformSource Create(IWpfTextView textView)
@@ -291,6 +292,7 @@ namespace SVNEX.Vsix.Editor
     [Export(typeof(IWpfTextViewCreationListener))]
     [ContentType("text")]
     [TextViewRole(PredefinedTextViewRoles.Document)]
+    [TextViewRole(PredefinedTextViewRoles.Editable)]
     internal sealed class SvnConflictTextViewCreationListener : IWpfTextViewCreationListener
     {
         public void TextViewCreated(IWpfTextView textView)
