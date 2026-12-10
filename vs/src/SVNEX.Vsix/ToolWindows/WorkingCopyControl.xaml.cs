@@ -63,7 +63,11 @@ namespace SVNEX.Vsix.ToolWindows
                 DataContext is WorkingCopyViewModel vm)
             {
                 e.Handled = true;
-                if (file.CanOpenDiff)
+                if (file.IsConflict)
+                {
+                    vm.OpenMergeEditorCommand.Execute(file);
+                }
+                else if (file.CanOpenDiff)
                 {
                     vm.OpenChangesCommand.Execute(file);
                 }

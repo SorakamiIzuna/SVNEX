@@ -569,6 +569,11 @@
                                               Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=AddToSvnPropIgnoreCommand}"
                                               CommandParameter="{Binding}" />
                                     <Separator Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}" />
+                                    <MenuItem Header="Open 3-Way Merge Editor"
+                                              FontWeight="SemiBold"
+                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=OpenMergeEditorCommand}"
+                                              CommandParameter="{Binding}" />
                                     <MenuItem Header="Compare Conflict (Theirs vs Mine)"
                                               Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
                                               Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=OpenConflictDiffCommand}"
@@ -650,6 +655,11 @@
                             </DockPanel>
 
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="6,0,4,0" VerticalAlignment="Center">
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="Merge" ToolTip="Open 3-Way Merge Editor"
+                                        FontWeight="SemiBold" FontSize="11"
+                                        Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=OpenMergeEditorCommand}"
+                                        CommandParameter="{Binding}" />
                                 <Button Style="{StaticResource TreeRowActionBtn}" Content="↺" ToolTip="Revert Changes"
                                         Visibility="{Binding CanRevert, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=RevertItemCommand}"

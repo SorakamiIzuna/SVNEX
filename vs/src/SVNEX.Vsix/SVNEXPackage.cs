@@ -18,6 +18,7 @@ namespace SVNEX.Vsix
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [ProvideToolWindow(typeof(WorkingCopyToolWindow.Pane), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
     [ProvideToolWindow(typeof(CommitGraphToolWindow.Pane), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
+    [ProvideToolWindow(typeof(MergeEditorToolWindow.Pane), Style = VsDockStyle.MDI, MultiInstances = true, Transient = true, DocumentLikeTool = true)]
     [ProvideOptionPage(typeof(OptionsProvider.GeneralOptionsPage), "SVNEX", "General", 0, 0, true)]
     [ProvideOptionPage(typeof(OptionsProvider.AiOptionsPage), "SVNEX", "AI Commit", 0, 0, true)]
     [ProvideAutoLoad(UIContextGuids80.SolutionExists, PackageAutoLoadFlags.BackgroundLoad)]

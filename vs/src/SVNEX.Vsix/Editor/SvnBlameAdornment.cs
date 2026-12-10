@@ -270,6 +270,14 @@ namespace SVNEX.Vsix.Editor
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(token);
             if (_disposed || token.IsCancellationRequested) return;
 
+            var docProps = _view.TextDataModel.DocumentBuffer.Properties;
+            if (docProps.ContainsProperty("SVNEX.SuppressEditorAdornments") ||
+                docProps.ContainsProperty("SVNEX.IsMergeResultBuffer"))
+            {
+                _layer.RemoveAllAdornments();
+                return;
+            }
+
             var settings = OptionsProvider.CreateSnapshot();
             if (!settings.BlameEnabled || (!settings.BlameInline && !settings.BlameStatusBar))
             {

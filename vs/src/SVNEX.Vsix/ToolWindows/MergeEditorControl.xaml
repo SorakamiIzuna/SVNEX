@@ -1,0 +1,189 @@
+<UserControl x:Class="SVNEX.Vsix.ToolWindows.MergeEditorControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
+             xmlns:toolkit="clr-namespace:Community.VisualStudio.Toolkit;assembly=Community.VisualStudio.Toolkit"
+             mc:Ignorable="d"
+             d:DesignHeight="760"
+             d:DesignWidth="1120"
+             toolkit:Themes.UseVsTheme="True"
+             Background="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowBackgroundKey}}"
+             Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <SolidColorBrush x:Key="SvnModifiedBrush" Color="#FFE2C08D" />
+        <SolidColorBrush x:Key="SvnAddedBrush" Color="#FF73C991" />
+        <SolidColorBrush x:Key="SvnConflictBrush" Color="#FFE5534B" />
+        <SolidColorBrush x:Key="SvnReplacedBrush" Color="#FF4FC1FF" />
+
+        <Style x:Key="MergeToolBtn" TargetType="Button">
+            <Setter Property="Padding" Value="9,4" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="HunkChipBorder" TargetType="Border">
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="5,2" />
+            <Setter Property="Margin" Value="0,2,4,2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}" />
+            <Setter Property="Background" Value="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Action Toolbar -->
+        <Border Grid.Row="0" Padding="10,7" BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="◀ Prev" Style="{StaticResource MergeToolBtn}" Click="OnPrevConflictClick" ToolTip="Jump to previous conflict" />
+                    <TextBlock x:Name="ConflictNavText" Text="0 / 0" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,4,0"
+                               Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                    <Button Content="Next ▶" Style="{StaticResource MergeToolBtn}" Click="OnNextConflictClick" ToolTip="Jump to next conflict" />
+
+                    <Border Width="1" Height="18" Margin="10,0,6,0" Background="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}" />
+
+                    <Button Content="All Mine" Style="{StaticResource MergeToolBtn}" Click="OnAcceptAllMineClick" />
+                    <Button Content="All Theirs" Style="{StaticResource MergeToolBtn}" Click="OnAcceptAllTheirsClick" />
+                    <Button Content="All Both" Style="{StaticResource MergeToolBtn}" Click="OnAcceptAllBothClick" />
+                    <Button Content="Reset All" Style="{StaticResource MergeToolBtn}" Click="OnResetAllClick" />
+                    <Button Content="TortoiseMerge" Style="{StaticResource MergeToolBtn}" Click="OnOpenTortoiseMergeClick" />
+
+                    <Border Width="1" Height="18" Margin="10,0,6,0" Background="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}" />
+
+                    <Button Content="Save" Style="{StaticResource MergeToolBtn}" Click="OnSaveOnlyClick" ToolTip="Save Result to file without marking resolved" />
+                    <Button x:Name="CompleteMergeBtn"
+                            Content="Complete Merge &amp; Mark Resolved ✓"
+                            FontWeight="SemiBold"
+                            Style="{StaticResource MergeToolBtn}"
+                            Click="OnCompleteMergeClick" />
+                </StackPanel>
+
+                <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock x:Name="FileTitleText" Text="3-Way Merge Editor" FontWeight="SemiBold" FontSize="13"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                    <TextBlock x:Name="FileSubtitleText" Text="" FontSize="11" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 3-Pane Split Layout: Top (Mine | Theirs) / Bottom (Result) -->
+        <Grid Grid.Row="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" MinHeight="140" />
+                <RowDefinition Height="5" />
+                <RowDefinition Height="1.15*" MinHeight="160" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Row: Mine (Left) & Theirs (Right) -->
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="200" />
+                    <ColumnDefinition Width="5" />
+                    <ColumnDefinition Width="*" MinWidth="200" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Top-Left Pane: MINE -->
+                <Border Grid.Column="0" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Padding="8,5" BorderThickness="0,0,0,1"
+                                BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+                            <DockPanel LastChildFill="True">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <Ellipse Width="9" Height="9" Fill="{DynamicResource SvnAddedBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="MineHeaderText" Text="MINE (Local)" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                                </StackPanel>
+                                <WrapPanel x:Name="MineHunkStrip" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+
+                        <ContentControl x:Name="MineEditorHost" Grid.Row="1" Focusable="False" />
+                    </Grid>
+                </Border>
+
+                <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              Background="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}" Cursor="SizeWE" />
+
+                <!-- Top-Right Pane: THEIRS -->
+                <Border Grid.Column="2" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Padding="8,5" BorderThickness="0,0,0,1"
+                                BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+                            <DockPanel LastChildFill="True">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <Ellipse Width="9" Height="9" Fill="{DynamicResource SvnReplacedBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TheirsHeaderText" Text="THEIRS (Incoming)" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                                </StackPanel>
+                                <WrapPanel x:Name="TheirsHunkStrip" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+
+                        <ContentControl x:Name="TheirsEditorHost" Grid.Row="1" Focusable="False" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}" Cursor="SizeNS" />
+
+            <!-- Bottom Row: RESULT -->
+            <Grid Grid.Row="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Padding="8,5" BorderThickness="0,1,0,1"
+                        BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel x:Name="ActiveResultActionPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="ActiveHunkLabel" Text="Conflict #1:" FontSize="11.5" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}" />
+                            <Button x:Name="ResultAcceptMineBtn" Content="Accept Mine" Style="{StaticResource MergeToolBtn}" Click="OnActiveAcceptMineClick" />
+                            <Button x:Name="ResultAcceptTheirsBtn" Content="Accept Theirs" Style="{StaticResource MergeToolBtn}" Click="OnActiveAcceptTheirsClick" />
+                            <Button x:Name="ResultAcceptBothBtn" Content="Accept Both" Style="{StaticResource MergeToolBtn}" Click="OnActiveAcceptBothClick" />
+                            <Button x:Name="ResultResetHunkBtn" Content="Reset Hunk" Style="{StaticResource MergeToolBtn}" Click="OnActiveResetHunkClick" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="RESULT (Merged Output)" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                            <Border x:Name="StatusBadgeBorder" CornerRadius="8" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="StatusBadgeText" Text="0 conflicts" FontSize="11" FontWeight="SemiBold" />
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <ContentControl x:Name="ResultEditorHost" Grid.Row="1" Focusable="False" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

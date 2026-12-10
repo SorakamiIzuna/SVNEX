@@ -295,6 +295,7 @@ namespace SVNEX.Vsix.ToolWindows
         public ICommand AcceptMineCommand { get; }
         public ICommand AcceptTheirsCommand { get; }
         public ICommand MarkResolvedCommand { get; }
+        public ICommand OpenMergeEditorCommand { get; }
         public ICommand OpenConflictDiffCommand { get; }
         public ICommand TortoiseItemDiffCommand { get; }
         public ICommand TortoiseItemLogCommand { get; }
@@ -420,6 +421,11 @@ namespace SVNEX.Vsix.ToolWindows
             AcceptMineCommand = new AsyncRelayCommand(p => RunResolveAsync(p, SvnResolveAccept.MineFull));
             AcceptTheirsCommand = new AsyncRelayCommand(p => RunResolveAsync(p, SvnResolveAccept.TheirsFull));
             MarkResolvedCommand = new AsyncRelayCommand(p => RunResolveAsync(p, SvnResolveAccept.Working));
+            OpenMergeEditorCommand = new AsyncRelayCommand(async p =>
+            {
+                var repo = _host.RepositoryManager.GetActiveRepository();
+                if (p is FileNodeVm f) await _host.OpenThreeWayMergeAsync(repo, f.FsPath);
+            });
             OpenConflictDiffCommand = new AsyncRelayCommand(async p =>
             {
                 var repo = _host.RepositoryManager.GetActiveRepository();

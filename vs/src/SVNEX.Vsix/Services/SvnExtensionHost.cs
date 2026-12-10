@@ -425,6 +425,9 @@ namespace SVNEX.Vsix.Services
             }
         }
 
+        public Task OpenThreeWayMergeAsync(SvnRepositoryService? repo, string fsPath)
+            => ToolWindows.MergeEditorToolWindow.OpenAsync(repo, fsPath);
+
         public void Dispose()
         {
             AiService.Dispose();

@@ -50,6 +50,8 @@
     <Compile Include="Commands\SvnCommands.cs" />
     <Compile Include="Dialogs\SvnDialogs.cs" />
     <Compile Include="Editor\SvnBlameAdornment.cs" />
+    <Compile Include="Editor\SvnConflictEditorAdornment.cs" />
+    <Compile Include="Editor\SvnConflictEditorMargin.cs" />
     <Compile Include="Options\SvnOptions.cs" />
     <Compile Include="Polyfills.cs" />
     <Compile Include="Services\ShellFileIconCache.cs" />
@@ -63,6 +65,10 @@
     </Compile>
     <Compile Include="ToolWindows\CommitGraphToolWindow.cs" />
     <Compile Include="ToolWindows\CommitGraphViewModel.cs" />
+    <Compile Include="ToolWindows\MergeEditorControl.xaml.cs">
+      <DependentUpon>MergeEditorControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="ToolWindows\MergeEditorToolWindow.cs" />
     <Compile Include="ToolWindows\SvnThemeHelper.cs" />
     <Compile Include="ToolWindows\WorkingCopyControl.xaml.cs">
       <DependentUpon>WorkingCopyControl.xaml</DependentUpon>
@@ -73,6 +79,10 @@
   </ItemGroup>
   <ItemGroup>
     <Page Include="ToolWindows\CommitGraphControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="ToolWindows\MergeEditorControl.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
