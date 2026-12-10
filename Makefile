@@ -3,85 +3,78 @@
 ifeq ($(OS),Windows_NT)
 	NPM := npm.cmd
 	NPX := npx.cmd
-	CODE := code.cmd
+	MSBUILD := "C:\Program Files\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+	VSIXINSTALLER := "C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\VSIXInstaller.exe"
 else
 	NPM := npm
 	NPX := npx
-	CODE := code
 endif
 
-.PHONY: help setup dev watch bundle build fix format format-check lint lint-fix typecheck test test-watch check ls package install clean
+.PHONY: help setup-vsc dev-vsc watch-vsc bundle-vsc build-vsc test-vsc check-vsc install-vsc clean-vsc build-vs test-vs install-vs clean-vs build test check
 
 help:
-	@echo SVNEX Development Shortcuts:
-	@echo   make build        - Build production bundle (/build/extension.js) + .vsix (/build/)
-	@echo   make bundle       - Build production JS bundle only (/build/extension.js)
-	@echo   make dev          - Fast dev build with sourcemaps (/build)
-	@echo   make watch        - Watch src/ and rebuild automatically on save
-	@echo   make fix          - Auto-format + ESLint --fix + TypeScript check
-	@echo   make format       - Format src/ and test/ with Prettier
-	@echo   make format-check - Verify Prettier formatting without writing
-	@echo   make lint         - Run ESLint across src/ and test/
-	@echo   make lint-fix     - Auto-fix ESLint warnings/errors
-	@echo   make typecheck    - Run tsc --noEmit
-	@echo   make test         - Run Vitest test suite once
-	@echo   make test-watch   - Run Vitest in interactive watch mode
-	@echo   make check        - Full verification (format-check, typecheck, lint, test, build)
-	@echo   make ls           - List files included in VSIX package
-	@echo   make package      - Package extension into /build/svnex-<version>.vsix
-	@echo   make install      - Package into /build/svnex-dev.vsix and install to VS Code
-	@echo   make setup        - Install dependencies via npm ci
-	@echo   make clean        - Remove /build, out, coverage, and .vsix artifacts
+	@echo SVNEX Monorepo Commands:
+	@echo   [VS Code / Antigravity - vsc/]
+	@echo   make setup-vsc    - Install npm dependencies in vsc/
+	@echo   make dev-vsc      - Fast dev JS bundle in vsc/build
+	@echo   make watch-vsc    - Watch vsc/src and rebuild on save
+	@echo   make bundle-vsc   - Production JS bundle in vsc/build/extension.js
+	@echo   make build-vsc    - Build VS Code .vsix in vsc/build/
+	@echo   make test-vsc     - Run Vitest suite in vsc/
+	@echo   make check-vsc    - Format check, typecheck, lint, test, and package vsc/
+	@echo   make install-vsc  - Package and install dev VSIX to VS Code
+	@echo   make clean-vsc    - Clean vsc/ build artifacts
+	@echo   [Visual Studio IDE - vs/]
+	@echo   make build-vs     - Build Release .vsix in vs/src/SVNEX.Vsix/bin/Release/
+	@echo   make test-vs      - Run xUnit unit and integration tests in vs/
+	@echo   make install-vs   - Launch VSIXInstaller for Visual Studio
+	@echo   make clean-vs     - Clean vs/ build outputs
+	@echo   [Combined]
+	@echo   make build        - Build both vsc/ and vs/
+	@echo   make test         - Run tests for both vsc/ and vs/
+	@echo   make check        - Run full check for both vsc/ and vs/
 
-setup:
-	$(NPM) ci
+setup-vsc:
+	$(MAKE) -C vsc setup
 
-dev:
-	$(NPM) run build:dev
+dev-vsc:
+	$(MAKE) -C vsc dev
 
-watch:
-	$(NPM) run watch
+watch-vsc:
+	$(MAKE) -C vsc watch
 
-bundle:
-	$(NPM) run build
+bundle-vsc:
+	$(MAKE) -C vsc bundle
 
-build:
-	$(NPX) vsce package --out build/
+build-vsc:
+	$(MAKE) -C vsc build
 
-format:
-	$(NPM) run format
+test-vsc:
+	$(MAKE) -C vsc test
 
-format-check:
-	$(NPM) run format:check
+check-vsc:
+	$(MAKE) -C vsc check
 
-lint:
-	$(NPM) run lint
+install-vsc:
+	$(MAKE) -C vsc install
 
-lint-fix:
-	$(NPX) eslint src test --fix
+clean-vsc:
+	$(MAKE) -C vsc clean
 
-typecheck:
-	$(NPM) run typecheck
+build-vs:
+	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Restore,Rebuild /p:Configuration=Release /m /nr:false /v:minimal
 
-fix: format lint-fix typecheck
+test-vs:
+	dotnet test vs\tests\SVNEX.Core.Tests\SVNEX.Core.Tests.csproj --configuration Release --verbosity minimal
 
-test:
-	$(NPM) test
+install-vs:
+	$(VSIXINSTALLER) vs\src\SVNEX.Vsix\bin\Release\SVNEX.Vsix.vsix
 
-test-watch:
-	$(NPM) run test:watch
+clean-vs:
+	$(MSBUILD) vs\SVNEX.VisualStudio.sln /t:Clean /p:Configuration=Release /nr:false /v:minimal
 
-check: format-check typecheck lint test build
+build: build-vsc build-vs
 
-ls:
-	$(NPX) vsce ls
+test: test-vsc test-vs
 
-package:
-	$(NPM) run package
-
-install:
-	$(NPX) vsce package --out build/svnex-dev.vsix
-	$(CODE) --install-extension build/svnex-dev.vsix --force
-
-clean:
-	node -e "const fs=require('node:fs');for(const p of ['build','out','coverage'])fs.rmSync(p,{recursive:true,force:true});for(const f of fs.readdirSync('.'))if(f.endsWith('.vsix'))fs.rmSync(f,{force:true});"
+check: check-vsc test-vs build-vs

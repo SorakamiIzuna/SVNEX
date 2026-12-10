@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Id="SVNEX.VisualStudio.f31a474a-06c2-41df-adf0-49e1df20e652" Version="0.1.4" Language="en-US" Publisher="Zafkiel" />
+    <DisplayName>SVNEX - SVN Source Control for Visual Studio</DisplayName>
+    <Description xml:space="preserve">Modern Apache Subversion (SVN) Source Control integration for Visual Studio with Git-style staging, native WPF Commit Graph, Line Blame, Gemini AI commit message generation, and TortoiseSVN quick actions.</Description>
+    <MoreInfo>https://github.com/SorakamiIzuna/SVNEX</MoreInfo>
+    <License>LICENSE.txt</License>
+    <Icon>Resources\svnex-icon.png</Icon>
+    <Tags>svn, subversion, tortoisesvn, source control, scm, gemini, commit</Tags>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[17.0, 19.0)">
+      <ProductArchitecture>amd64</ProductArchitecture>
+    </InstallationTarget>
+    <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[17.0, 19.0)">
+      <ProductArchitecture>arm64</ProductArchitecture>
+    </InstallationTarget>
+  </Installation>
+  <Dependencies>
+    <Dependency Id="Microsoft.Framework.NDP" DisplayName="Microsoft .NET Framework" d:Source="Manual" Version="[4.8,)" />
+  </Dependencies>
+  <Prerequisites>
+    <Prerequisite Id="Microsoft.VisualStudio.Component.CoreEditor" Version="[17.0,19.0)" DisplayName="Visual Studio core editor" />
+  </Prerequisites>
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.VsPackage" d:Source="Project" d:ProjectName="%CurrentProject%" Path="|%CurrentProject%;PkgdefProjectOutputGroup|" />
+    <Asset Type="Microsoft.VisualStudio.MefComponent" d:Source="Project" d:ProjectName="%CurrentProject%" Path="|%CurrentProject%|" />
+  </Assets>
+</PackageManifest>

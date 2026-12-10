@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Include href="KnownImageIds.vsct" />
+
+  <Commands package="guidSVNEXPackage">
+    <Menus>
+      <!-- Tools -> SVNEX submenu -->
+      <Menu guid="guidSVNEXCmdSet" id="TopLevelMenu" priority="0x0100" type="Menu">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_TOOLS_OTHER2" />
+        <Strings>
+          <ButtonText>SVNEX</ButtonText>
+        </Strings>
+      </Menu>
+
+      <!-- Solution Explorer context submenu: SVNEX / TortoiseSVN -->
+      <Menu guid="guidSVNEXCmdSet" id="ExplorerContextSubmenu" priority="0x0200" type="Menu">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerContextParentGroup" />
+        <Strings>
+          <ButtonText>SVNEX (SVN &amp; TortoiseSVN)</ButtonText>
+        </Strings>
+      </Menu>
+    </Menus>
+
+    <Groups>
+      <Group guid="guidSVNEXCmdSet" id="ToolsWindowsGroup" priority="0x0100">
+        <Parent guid="guidSVNEXCmdSet" id="TopLevelMenu" />
+      </Group>
+      <Group guid="guidSVNEXCmdSet" id="ToolsSvnGroup" priority="0x0200">
+        <Parent guid="guidSVNEXCmdSet" id="TopLevelMenu" />
+      </Group>
+      <Group guid="guidSVNEXCmdSet" id="ToolsBranchGroup" priority="0x0300">
+        <Parent guid="guidSVNEXCmdSet" id="TopLevelMenu" />
+      </Group>
+      <Group guid="guidSVNEXCmdSet" id="ToolsAiDiagGroup" priority="0x0400">
+        <Parent guid="guidSVNEXCmdSet" id="TopLevelMenu" />
+      </Group>
+
+      <Group guid="guidSVNEXCmdSet" id="ExplorerContextParentGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_ITEMNODE" />
+      </Group>
+      <Group guid="guidSVNEXCmdSet" id="ExplorerSvnGroup" priority="0x0100">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerContextSubmenu" />
+      </Group>
+      <Group guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" priority="0x0200">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerContextSubmenu" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <!-- View -> Other Windows & Tools -> SVNEX -->
+      <Button guid="guidSVNEXCmdSet" id="OpenWorkingCopyCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsWindowsGroup" />
+        <Icon guid="ImageCatalogGuid" id="Branch" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>SVNEX Working Copy</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="OpenCommitGraphCommandId" priority="0x0110" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsWindowsGroup" />
+        <Icon guid="ImageCatalogGuid" id="History" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>SVNEX Commit Graph</ButtonText>
+        </Strings>
+      </Button>
+
+      <!-- Tools -> SVNEX actions -->
+      <Button guid="guidSVNEXCmdSet" id="RefreshCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsSvnGroup" />
+        <Icon guid="ImageCatalogGuid" id="Refresh" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Refresh Working Copy</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="UpdateCommandId" priority="0x0110" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsSvnGroup" />
+        <Icon guid="ImageCatalogGuid" id="Sync" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>SVN Update</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="GenerateAiCommitCommandId" priority="0x0120" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsSvnGroup" />
+        <Icon guid="ImageCatalogGuid" id="Checkmark" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Generate Commit Message with Gemini AI</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ToggleBlameCommandId" priority="0x0130" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsSvnGroup" />
+        <Strings>
+          <ButtonText>Toggle Line Blame</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="AnnotateLineCommandId" priority="0x0140" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsSvnGroup" />
+        <Strings>
+          <ButtonText>Annotate / Show Line Commit</ButtonText>
+        </Strings>
+      </Button>
+
+      <Button guid="guidSVNEXCmdSet" id="LinkFolderCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsBranchGroup" />
+        <Icon guid="ImageCatalogGuid" id="FolderOpened" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Select SVN Working Copy Folder...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="CheckoutCommandId" priority="0x0110" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsBranchGroup" />
+        <Strings>
+          <ButtonText>Checkout...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="SwitchBranchCommandId" priority="0x0120" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsBranchGroup" />
+        <Icon guid="ImageCatalogGuid" id="Branch" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Switch Branch / Tag...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="CreateBranchOrTagCommandId" priority="0x0130" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsBranchGroup" />
+        <Strings>
+          <ButtonText>Create Branch / Tag...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="MergeCommandId" priority="0x0140" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsBranchGroup" />
+        <Icon guid="ImageCatalogGuid" id="Merge" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Merge...</ButtonText>
+        </Strings>
+      </Button>
+
+      <Button guid="guidSVNEXCmdSet" id="SetGeminiApiKeyCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsAiDiagGroup" />
+        <Icon guid="ImageCatalogGuid" id="Settings" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Set Gemini API Key...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="SelectGeminiModelCommandId" priority="0x0110" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsAiDiagGroup" />
+        <Strings>
+          <ButtonText>Select Gemini Model...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="CheckEnvironmentCommandId" priority="0x0120" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsAiDiagGroup" />
+        <Icon guid="ImageCatalogGuid" id="StatusInformation" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Check SVN &amp; TortoiseSVN Environment</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ShowOutputCommandId" priority="0x0130" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ToolsAiDiagGroup" />
+        <Strings>
+          <ButtonText>Show SVNEX Output Log</ButtonText>
+        </Strings>
+      </Button>
+
+      <!-- Explorer Context Menu Buttons -->
+      <Button guid="guidSVNEXCmdSet" id="ExplorerDiffCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerSvnGroup" />
+        <Strings>
+          <ButtonText>Open Changes (Diff vs BASE)</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerStageCommandId" priority="0x0110" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerSvnGroup" />
+        <Strings>
+          <ButtonText>Stage / Add to SVN</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerRevertCommandId" priority="0x0120" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerSvnGroup" />
+        <Icon guid="ImageCatalogGuid" id="Undo" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Revert Changes...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerAddSvnIgnoreCommandId" priority="0x0130" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerSvnGroup" />
+        <Strings>
+          <ButtonText>Add to .svnignore</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerAddSvnPropIgnoreCommandId" priority="0x0140" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerSvnGroup" />
+        <Strings>
+          <ButtonText>Add to svn:ignore (SVN Property)</ButtonText>
+        </Strings>
+      </Button>
+
+      <Button guid="guidSVNEXCmdSet" id="ExplorerTortoiseCommitCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" />
+        <Strings>
+          <ButtonText>TortoiseSVN: Commit...</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerTortoiseUpdateCommandId" priority="0x0110" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" />
+        <Strings>
+          <ButtonText>TortoiseSVN: Update</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerTortoiseLogCommandId" priority="0x0120" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" />
+        <Strings>
+          <ButtonText>TortoiseSVN: Show Log</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerTortoiseDiffCommandId" priority="0x0130" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" />
+        <Strings>
+          <ButtonText>TortoiseSVN: Diff</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerTortoiseResolveCommandId" priority="0x0140" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" />
+        <Strings>
+          <ButtonText>TortoiseSVN: Resolve</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerTortoiseMergeCommandId" priority="0x0150" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" />
+        <Strings>
+          <ButtonText>TortoiseSVN: Merge</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidSVNEXCmdSet" id="ExplorerTortoiseRepoBrowserCommandId" priority="0x0160" type="Button">
+        <Parent guid="guidSVNEXCmdSet" id="ExplorerTortoiseGroup" />
+        <Strings>
+          <ButtonText>TortoiseSVN: Repo-Browser</ButtonText>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <CommandPlacements>
+    <CommandPlacement guid="guidSVNEXCmdSet" id="OpenWorkingCopyCommandId" priority="0x0100">
+      <Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidSVNEXCmdSet" id="OpenCommitGraphCommandId" priority="0x0101">
+      <Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" />
+    </CommandPlacement>
+
+    <CommandPlacement guid="guidSVNEXCmdSet" id="ExplorerContextParentGroup" priority="0x0600">
+      <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_FOLDERNODE" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidSVNEXCmdSet" id="ExplorerContextParentGroup" priority="0x0600">
+      <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_PROJNODE" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidSVNEXCmdSet" id="ExplorerContextParentGroup" priority="0x0600">
+      <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_SOLNNODE" />
+    </CommandPlacement>
+  </CommandPlacements>
+
+  <KeyBindings>
+    <KeyBinding guid="guidSVNEXCmdSet" id="OpenWorkingCopyCommandId" editor="guidVSStd97" key1="G" mod1="Control Shift Alt" />
+  </KeyBindings>
+
+  <Symbols>
+    <GuidSymbol name="guidSVNEXPackage" value="{f31a474a-06c2-41df-adf0-49e1df20e652}" />
+    <GuidSymbol name="guidSVNEXCmdSet" value="{2dadd40d-de26-4d27-b2dd-223d390d6c02}">
+      <IDSymbol name="TopLevelMenu" value="0x1000" />
+      <IDSymbol name="ExplorerContextSubmenu" value="0x1001" />
+
+      <IDSymbol name="ToolsWindowsGroup" value="0x1010" />
+      <IDSymbol name="ToolsSvnGroup" value="0x1011" />
+      <IDSymbol name="ToolsBranchGroup" value="0x1012" />
+      <IDSymbol name="ToolsAiDiagGroup" value="0x1013" />
+      <IDSymbol name="ExplorerContextParentGroup" value="0x1020" />
+      <IDSymbol name="ExplorerSvnGroup" value="0x1021" />
+      <IDSymbol name="ExplorerTortoiseGroup" value="0x1022" />
+
+      <IDSymbol name="OpenWorkingCopyCommandId" value="0x0100" />
+      <IDSymbol name="OpenCommitGraphCommandId" value="0x0101" />
+      <IDSymbol name="RefreshCommandId" value="0x0102" />
+      <IDSymbol name="UpdateCommandId" value="0x0103" />
+      <IDSymbol name="GenerateAiCommitCommandId" value="0x0104" />
+      <IDSymbol name="ToggleBlameCommandId" value="0x0105" />
+      <IDSymbol name="AnnotateLineCommandId" value="0x0106" />
+      <IDSymbol name="LinkFolderCommandId" value="0x0107" />
+      <IDSymbol name="CheckoutCommandId" value="0x0108" />
+      <IDSymbol name="SwitchBranchCommandId" value="0x0109" />
+      <IDSymbol name="CreateBranchOrTagCommandId" value="0x010A" />
+      <IDSymbol name="MergeCommandId" value="0x010B" />
+      <IDSymbol name="SetGeminiApiKeyCommandId" value="0x010C" />
+      <IDSymbol name="SelectGeminiModelCommandId" value="0x010D" />
+      <IDSymbol name="CheckEnvironmentCommandId" value="0x010E" />
+      <IDSymbol name="ShowOutputCommandId" value="0x010F" />
+
+      <IDSymbol name="ExplorerDiffCommandId" value="0x0200" />
+      <IDSymbol name="ExplorerStageCommandId" value="0x0201" />
+      <IDSymbol name="ExplorerRevertCommandId" value="0x0202" />
+      <IDSymbol name="ExplorerAddSvnIgnoreCommandId" value="0x0203" />
+      <IDSymbol name="ExplorerAddSvnPropIgnoreCommandId" value="0x0204" />
+      <IDSymbol name="ExplorerTortoiseCommitCommandId" value="0x0205" />
+      <IDSymbol name="ExplorerTortoiseUpdateCommandId" value="0x0206" />
+      <IDSymbol name="ExplorerTortoiseLogCommandId" value="0x0207" />
+      <IDSymbol name="ExplorerTortoiseDiffCommandId" value="0x0208" />
+      <IDSymbol name="ExplorerTortoiseResolveCommandId" value="0x0209" />
+      <IDSymbol name="ExplorerTortoiseMergeCommandId" value="0x020A" />
+      <IDSymbol name="ExplorerTortoiseRepoBrowserCommandId" value="0x020B" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>
