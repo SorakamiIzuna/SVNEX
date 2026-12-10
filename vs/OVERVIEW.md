@@ -1,4 +1,4 @@
-# SVNEX — SVN Source Control for Visual Studio
+# SVNEX - SVN Source Control for Visual Studio
 
 Modern **Apache Subversion (SVN)** Source Control integration for **Visual Studio 2022 (`17.x`)** and **Visual Studio 2026 (`18.x`)**, featuring Git-style staging, a native 3-way merge editor with inline conflict actions, a WPF commit graph, lightweight line blame, Gemini AI commit message generation, and one-click TortoiseSVN quick actions.
 
