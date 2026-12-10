@@ -4,6 +4,5 @@ obj/
 TestResults/
 *.user
 *.suo
-*.vsix
 *.nupkg
 packages/

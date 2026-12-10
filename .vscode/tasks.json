@@ -5,6 +5,9 @@
       "label": "build:dev",
       "type": "shell",
       "command": "node esbuild.mjs",
+      "options": {
+        "cwd": "${workspaceFolder}/vsc"
+      },
       "group": {
         "kind": "build",
         "isDefault": true
@@ -15,6 +18,9 @@
       "label": "build:production",
       "type": "shell",
       "command": "node esbuild.mjs --production",
+      "options": {
+        "cwd": "${workspaceFolder}/vsc"
+      },
       "group": "build",
       "problemMatcher": []
     },
@@ -22,6 +28,9 @@
       "label": "watch",
       "type": "shell",
       "command": "node esbuild.mjs --watch",
+      "options": {
+        "cwd": "${workspaceFolder}/vsc"
+      },
       "isBackground": true,
       "problemMatcher": []
     }

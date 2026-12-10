@@ -2,7 +2,6 @@
 .vscode-test/**
 src/**
 test/**
-vs/**
 dist/**
 node_modules/**
 .gitignore

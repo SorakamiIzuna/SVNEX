@@ -1,0 +1,460 @@
+<UserControl x:Class="SVNEX.Vsix.ToolWindows.WorkingCopyControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
+             xmlns:toolkit="clr-namespace:Community.VisualStudio.Toolkit;assembly=Community.VisualStudio.Toolkit"
+             xmlns:local="clr-namespace:SVNEX.Vsix.ToolWindows"
+             mc:Ignorable="d"
+             d:DesignHeight="640"
+             d:DesignWidth="360"
+             toolkit:Themes.UseVsTheme="True"
+             Background="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowBackgroundKey}}"
+             Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <Style x:Key="InverseBoolVis" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasRepositories}" Value="False">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FlatIconBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="InlineRowBtn" TargetType="Button" BasedOn="{StaticResource FlatIconBtn}">
+            <Setter Property="Padding" Value="5,1" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="MinWidth" Value="22" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- Welcome State when no SVN Working Copy is present -->
+        <StackPanel Margin="16,24" VerticalAlignment="Top" Style="{StaticResource InverseBoolVis}">
+            <TextBlock Text="No SVN Working Copy Found" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <TextBlock Text="Open a folder/solution inside a Subversion working copy (.svn), link an existing working copy folder, or checkout a repository."
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}"
+                       Margin="0,0,0,14" />
+            <Button Content="Select SVN Working Copy Folder..." Padding="10,6" Margin="0,0,0,8" Command="{Binding LinkFolderCommand}" />
+            <Button Content="SVN Checkout..." Padding="10,6" Margin="0,0,0,8" Command="{Binding CheckoutCommand}" />
+            <Button Content="Check SVN &amp; TortoiseSVN Environment" Padding="10,6" Margin="0,0,0,8" Command="{Binding CheckEnvironmentCommand}" />
+        </StackPanel>
+
+        <!-- Active Working Copy View -->
+        <Grid Visibility="{Binding HasRepositories, Converter={StaticResource BoolToVis}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Toolbar & Repo Bar -->
+            <Border Grid.Row="0" Padding="8,6" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Row 0: Repo selector + Branch + Incoming badge -->
+                    <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,4">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border CornerRadius="3" Padding="6,2" Margin="4,0,0,0"
+                                    Background="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}">
+                                <TextBlock Text="{Binding RevisionText}" FontSize="11" VerticalAlignment="Center" />
+                            </Border>
+                            <Button Style="{StaticResource FlatIconBtn}"
+                                    Content="{Binding IncomingBadgeText}"
+                                    Visibility="{Binding HasIncoming, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Incoming server changes — click to SVN Update"
+                                    Command="{Binding UpdateCommand}"
+                                    FontWeight="SemiBold"
+                                    Margin="4,0,0,0" />
+                        </StackPanel>
+                        <ComboBox ItemsSource="{Binding Repositories}"
+                                  SelectedItem="{Binding SelectedRepo}"
+                                  DisplayMemberPath="DisplayName"
+                                  Padding="6,3" />
+                    </DockPanel>
+
+                    <!-- Row 1: Action Toolbar -->
+                    <WrapPanel Grid.Row="1" Orientation="Horizontal">
+                        <Button Style="{StaticResource FlatIconBtn}" Content="↻ Refresh" ToolTip="Refresh SVN Status" Command="{Binding RefreshCommand}" />
+                        <Button Style="{StaticResource FlatIconBtn}" Content="↓ Update" ToolTip="SVN Update" Command="{Binding UpdateCommand}" />
+                        <Button Style="{StaticResource FlatIconBtn}" Content="Graph" ToolTip="Open SVN Commit Graph" Command="{Binding OpenGraphCommand}" />
+                        <Button Style="{StaticResource FlatIconBtn}" Content="Branch ▾" ToolTip="Branch / Tag / Merge Actions" Click="OnBranchMenuClick">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Check Incoming Changes (svn status -u)" Command="{Binding CheckIncomingCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Switch Branch / Tag..." Command="{Binding SwitchBranchCommand}" />
+                                    <MenuItem Header="Create Branch / Tag..." Command="{Binding CreateBranchOrTagCommand}" />
+                                    <MenuItem Header="Merge..." Command="{Binding MergeCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Cleanup Working Copy" Command="{Binding CleanupCommand}" />
+                                    <MenuItem Header="Select SVN Working Copy Folder..." Command="{Binding LinkFolderCommand}" />
+                                    <MenuItem Header="Checkout..." Command="{Binding CheckoutCommand}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Button Style="{StaticResource FlatIconBtn}" Content="Tortoise ▾" ToolTip="TortoiseSVN Quick Actions" Click="OnTortoiseMenuClick">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Commit (TortoiseSVN)..." Command="{Binding TortoiseCommitCommand}" />
+                                    <MenuItem Header="Update (TortoiseSVN)" Command="{Binding TortoiseUpdateCommand}" />
+                                    <MenuItem Header="Show Log (TortoiseSVN)" Command="{Binding TortoiseLogCommand}" />
+                                    <MenuItem Header="Repo-Browser (TortoiseSVN)" Command="{Binding TortoiseRepoBrowserCommand}" />
+                                    <MenuItem Header="Merge (TortoiseSVN)" Command="{Binding TortoiseMergeCommand}" />
+                                    <MenuItem Header="Resolve (TortoiseSVN)" Command="{Binding TortoiseResolveCommand}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Button Style="{StaticResource FlatIconBtn}" Content="⚙" ToolTip="SVNEX AI &amp; Diagnostics" Click="OnSettingsMenuClick">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Set Gemini API Key..." Command="{Binding SetGeminiKeyCommand}" />
+                                    <MenuItem Header="Select Gemini Model..." Command="{Binding SelectGeminiModelCommand}" />
+                                    <MenuItem Header="Clear Gemini API Key" Command="{Binding ClearGeminiKeyCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Clear Saved SVN Credentials" Command="{Binding ClearSvnCredentialsCommand}" />
+                                    <MenuItem Header="Check SVN &amp; TortoiseSVN Environment" Command="{Binding CheckEnvironmentCommand}" />
+                                    <MenuItem Header="Show SVNEX Output Log" Command="{Binding ShowOutputCommand}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </WrapPanel>
+                </Grid>
+            </Border>
+
+            <!-- Commit Message & Actions -->
+            <StackPanel Grid.Row="1" Margin="8,8,8,6">
+                <Grid>
+                    <TextBox x:Name="CommitMessageBox"
+                             Text="{Binding CommitMessage, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="56"
+                             MaxHeight="130"
+                             VerticalScrollBarVisibility="Auto"
+                             Padding="6,5"
+                             ToolTip="{Binding CommitWatermark}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Modifiers="Control" Command="{Binding CommitCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Text="{Binding CommitWatermark}"
+                               IsHitTestVisible="False"
+                               Margin="9,6,8,0"
+                               Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ControlEditHintTextKey}}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=CommitMessageBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+
+                <!-- AI + History + Commit + Tortoise Commit row -->
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Content="{Binding CommitButtonText}"
+                            IsEnabled="{Binding CanCommit}"
+                            Command="{Binding CommitCommand}"
+                            Padding="10,5"
+                            FontWeight="SemiBold"
+                            ToolTip="Commit staged changes (Ctrl+Enter)" />
+
+                    <Button Grid.Column="1"
+                            Content="{Binding AiButtonText}"
+                            IsEnabled="{Binding CanGenerateAi}"
+                            Command="{Binding GenerateOrCancelAiCommand}"
+                            Padding="8,5"
+                            Margin="6,0,0,0"
+                            ToolTip="Generate Commit Message with Gemini AI (or cancel while generating)" />
+
+                    <Button Grid.Column="2"
+                            Content="↺"
+                            Command="{Binding RecentMessagesCommand}"
+                            Padding="8,5"
+                            Margin="4,0,0,0"
+                            ToolTip="Select Recent Commit Message" />
+
+                    <Button Grid.Column="3"
+                            Content="🐢"
+                            Command="{Binding TortoiseCommitCommand}"
+                            Padding="8,5"
+                            Margin="4,0,0,0"
+                            ToolTip="Open TortoiseSVN Commit with current message &amp; staged files" />
+                </Grid>
+
+                <!-- Status summary banner -->
+                <TextBlock Text="{Binding StatusBannerText}" Margin="0,5,0,0" FontSize="11.5" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasErrorOrConflict}" Value="True">
+                                    <Setter Property="Foreground" Value="#FFE5534B" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+
+            <!-- Tree/List + Global Stage/Unstage Bar -->
+            <Border Grid.Row="2" Padding="8,4" BorderThickness="0,1,0,1" BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.PanelSeparatorKey}}">
+                <DockPanel LastChildFill="False">
+                    <Button DockPanel.Dock="Left" Style="{StaticResource FlatIconBtn}" Content="{Binding ViewModeButtonText}" ToolTip="Toggle Tree / List View" Command="{Binding ToggleViewModeCommand}" />
+                    <Button DockPanel.Dock="Left" Style="{StaticResource FlatIconBtn}" Content=".svnignore" ToolTip="Open / Create .svnignore" Command="{Binding OpenSvnIgnoreCommand}" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatIconBtn}" Content="− Unstage All" Command="{Binding UnstageAllCommand}" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatIconBtn}" Content="+ Stage All" Command="{Binding StageAllCommand}" />
+                </DockPanel>
+            </Border>
+
+            <!-- Grouped TreeView -->
+            <TreeView x:Name="ChangesTreeView"
+                      Grid.Row="3"
+                      ItemsSource="{Binding Groups}"
+                      BorderThickness="0"
+                      Background="Transparent"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      PreviewMouseRightButtonDown="OnTreePreviewMouseRightButtonDown">
+                <TreeView.ItemContainerStyle>
+                    <Style TargetType="TreeViewItem">
+                        <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <EventSetter Event="Expanded" Handler="OnTreeItemExpandedCollapsed" />
+                        <EventSetter Event="Collapsed" Handler="OnTreeItemExpandedCollapsed" />
+                    </Style>
+                </TreeView.ItemContainerStyle>
+
+                <TreeView.Resources>
+                    <HierarchicalDataTemplate DataType="{x:Type local:GroupNodeVm}" ItemsSource="{Binding Children}">
+                        <Grid Margin="0,2" HorizontalAlignment="Stretch">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="4,0">
+                                <Button Style="{StaticResource InlineRowBtn}" Content="↺" ToolTip="Revert All Changes"
+                                        Visibility="{Binding CanRevertAll, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding DataContext.GroupRevertAllCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource InlineRowBtn}" Content="+" ToolTip="Stage All"
+                                        Visibility="{Binding CanStageAll, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding DataContext.GroupStageAllCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource InlineRowBtn}" Content="−" ToolTip="Unstage All"
+                                        Visibility="{Binding CanUnstageAll, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding DataContext.GroupUnstageAllCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource InlineRowBtn}" Content="Resolve" ToolTip="TortoiseSVN Resolve"
+                                        Visibility="{Binding CanTortoiseResolve, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding DataContext.TortoiseResolveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            </StackPanel>
+                            <Border Grid.Column="2" CornerRadius="8" Padding="6,1" MinWidth="20"
+                                    Background="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}">
+                                <TextBlock Text="{Binding Count}" FontSize="11" HorizontalAlignment="Center" />
+                            </Border>
+                        </Grid>
+                    </HierarchicalDataTemplate>
+
+                    <HierarchicalDataTemplate DataType="{x:Type local:FolderNodeVm}" ItemsSource="{Binding Children}">
+                        <Grid Margin="0,1" HorizontalAlignment="Stretch">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Image Grid.Column="0" Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" />
+                            <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                <Button Style="{StaticResource InlineRowBtn}" Content="+" ToolTip="Stage Folder"
+                                        Visibility="{Binding CanStage, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding DataContext.StageItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource InlineRowBtn}" Content="−" ToolTip="Unstage Folder"
+                                        Visibility="{Binding CanUnstage, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding DataContext.UnstageItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" />
+                            </StackPanel>
+                        </Grid>
+                    </HierarchicalDataTemplate>
+
+                    <DataTemplate DataType="{x:Type local:FileNodeVm}">
+                        <Grid Margin="0,1" HorizontalAlignment="Stretch" Background="Transparent"
+                              MouseLeftButtonDown="OnFileRowMouseDown" ToolTip="{Binding ToolTipText}">
+                            <Grid.ContextMenu>
+                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                    <MenuItem Header="Open Changes (Diff)"
+                                              Visibility="{Binding CanOpenDiff, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=OpenChangesCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Open File"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=OpenFileCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <Separator />
+                                    <MenuItem Header="Stage / Add to SVN"
+                                              Visibility="{Binding CanStage, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=StageItemCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Unstage"
+                                              Visibility="{Binding CanUnstage, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=UnstageItemCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Revert Changes..."
+                                              Visibility="{Binding CanRevert, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=RevertItemCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Delete from SVN..."
+                                              Visibility="{Binding CanDelete, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=DeleteItemCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Add to .svnignore"
+                                              Visibility="{Binding CanIgnoreFile, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=AddToSvnIgnoreCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Add to svn:ignore (SVN Property)"
+                                              Visibility="{Binding CanIgnoreProp, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=AddToSvnPropIgnoreCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <Separator Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}" />
+                                    <MenuItem Header="Compare Conflict (Theirs vs Mine)"
+                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=OpenConflictDiffCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Accept Mine (Keep Local)"
+                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=AcceptMineCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Accept Theirs (Take Incoming)"
+                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=AcceptTheirsCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Mark as Resolved"
+                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=MarkResolvedCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <Separator />
+                                    <MenuItem Header="TortoiseSVN: Commit..."
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=TortoiseItemCommitCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="TortoiseSVN: Diff"
+                                              Visibility="{Binding CanOpenDiff, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=TortoiseItemDiffCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="TortoiseSVN: Show Log"
+                                              Visibility="{Binding CanOpenDiff, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=TortoiseItemLogCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="TortoiseSVN: Resolve"
+                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolToVis}}"
+                                              Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=TortoiseItemResolveCommand}"
+                                              CommandParameter="{Binding}" />
+                                </ContextMenu>
+                            </Grid.ContextMenu>
+
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Image Grid.Column="0" Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" />
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding StrikeThrough}" Value="True">
+                                                    <Setter Property="TextDecorations" Value="Strikethrough" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding RelativeDir}" Margin="6,0,0,0" FontSize="11"
+                                           Foreground="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="4,0">
+                                <Button Style="{StaticResource InlineRowBtn}" Content="↺" ToolTip="Revert Changes"
+                                        Visibility="{Binding CanRevert, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=RevertItemCommand}"
+                                        CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource InlineRowBtn}" Content="+" ToolTip="Stage Change"
+                                        Visibility="{Binding CanStage, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=StageItemCommand}"
+                                        CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource InlineRowBtn}" Content="−" ToolTip="Unstage Change"
+                                        Visibility="{Binding CanUnstage, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=UnstageItemCommand}"
+                                        CommandParameter="{Binding}" />
+                            </StackPanel>
+
+                            <TextBlock Grid.Column="3"
+                                       Text="{Binding Badge}"
+                                       Foreground="{Binding BadgeBrush}"
+                                       FontWeight="Bold"
+                                       FontSize="11.5"
+                                       Width="18"
+                                       TextAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </TreeView.Resources>
+            </TreeView>
+        </Grid>
+    </Grid>
+</UserControl>
