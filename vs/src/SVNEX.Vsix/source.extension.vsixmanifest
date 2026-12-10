@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="SVNEX.VisualStudio.f31a474a-06c2-41df-adf0-49e1df20e652" Version="0.1.1" Language="en-US" Publisher="Zafkiel" />
+    <Identity Id="SVNEX.VisualStudio.f31a474a-06c2-41df-adf0-49e1df20e652" Version="0.1.2" Language="en-US" Publisher="Zafkiel" />
     <DisplayName>SVNEX - SVN Source Control</DisplayName>
     <Description xml:space="preserve">Modern Apache Subversion (SVN) Source Control integration for Visual Studio with Git-style staging, native WPF Commit Graph, Line Blame, Gemini AI commit message generation, and TortoiseSVN quick actions.</Description>
     <MoreInfo>https://github.com/SorakamiIzuna/SVNEX</MoreInfo>

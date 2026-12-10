@@ -103,9 +103,9 @@ namespace SVNEX.Vsix.Services
             DiffService = new VsDiffService();
         }
 
-        public async Task InitializeAsync()
+        public Task InitializeAsync()
         {
-            if (_initialized) return;
+            if (_initialized) return Task.CompletedTask;
             _initialized = true;
 
             SvnGeneralOptions.Saved += _ =>
@@ -120,7 +120,8 @@ namespace SVNEX.Vsix.Services
             VS.Events.SolutionEvents.OnAfterCloseSolution += () => { _ = RepositoryManager.ScanFoldersAsync(Array.Empty<string>()); };
             VS.Events.SolutionEvents.OnAfterBackgroundSolutionLoadComplete += () => { _ = ScanActiveSolutionFoldersAsync(); };
 
-            await ScanActiveSolutionFoldersAsync();
+            _ = ScanActiveSolutionFoldersAsync();
+            return Task.CompletedTask;
         }
 
         public async Task ScanActiveSolutionFoldersAsync()

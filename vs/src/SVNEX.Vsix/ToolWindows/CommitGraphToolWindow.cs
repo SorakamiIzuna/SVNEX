@@ -19,6 +19,7 @@ namespace SVNEX.Vsix.ToolWindows
         public override async Task<FrameworkElement> CreateAsync(int toolWindowId, CancellationToken cancellationToken)
         {
             await SvnExtensionHost.Instance.InitializeAsync();
+            await Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             var vm = new CommitGraphViewModel(SvnExtensionHost.Instance);
             return new CommitGraphControl(vm);
         }

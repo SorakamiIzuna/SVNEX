@@ -55,21 +55,39 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.OpenWorkingCopyCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.OpenWorkingCopyCommandId)]
     internal sealed class OpenWorkingCopyCommand : BaseCommand<OpenWorkingCopyCommand>
     {
-        protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
-            => WorkingCopyToolWindow.ShowAsync();
+        protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
+        {
+            try
+            {
+                await WorkingCopyToolWindow.ShowAsync();
+            }
+            catch (System.Exception ex)
+            {
+                await Community.VisualStudio.Toolkit.VS.MessageBox.ShowErrorAsync("SVNEX: Working Copy Error", ex.ToString());
+            }
+        }
     }
 
-    [Command(PackageIds.OpenCommitGraphCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.OpenCommitGraphCommandId)]
     internal sealed class OpenCommitGraphCommand : BaseCommand<OpenCommitGraphCommand>
     {
-        protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
-            => CommitGraphToolWindow.ShowAsync();
+        protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
+        {
+            try
+            {
+                await CommitGraphToolWindow.ShowAsync();
+            }
+            catch (System.Exception ex)
+            {
+                await Community.VisualStudio.Toolkit.VS.MessageBox.ShowErrorAsync("SVNEX: Commit Graph Error", ex.ToString());
+            }
+        }
     }
 
-    [Command(PackageIds.RefreshCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.RefreshCommandId)]
     internal sealed class RefreshCommand : BaseCommand<RefreshCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -80,7 +98,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.UpdateCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.UpdateCommandId)]
     internal sealed class UpdateCommand : BaseCommand<UpdateCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -100,7 +118,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.GenerateAiCommitCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.GenerateAiCommitCommandId)]
     internal sealed class GenerateAiCommitCommand : BaseCommand<GenerateAiCommitCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -121,21 +139,21 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.LinkFolderCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.LinkFolderCommandId)]
     internal sealed class LinkFolderCommand : BaseCommand<LinkFolderCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
             => SvnExtensionHost.Instance.LinkWorkingCopyFlowAsync();
     }
 
-    [Command(PackageIds.CheckoutCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.CheckoutCommandId)]
     internal sealed class CheckoutCommand : BaseCommand<CheckoutCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
             => SvnExtensionHost.Instance.CheckoutFlowAsync();
     }
 
-    [Command(PackageIds.SwitchBranchCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.SwitchBranchCommandId)]
     internal sealed class SwitchBranchCommand : BaseCommand<SwitchBranchCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -145,7 +163,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.CreateBranchOrTagCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.CreateBranchOrTagCommandId)]
     internal sealed class CreateBranchOrTagCommand : BaseCommand<CreateBranchOrTagCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -155,7 +173,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.MergeCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.MergeCommandId)]
     internal sealed class MergeCommand : BaseCommand<MergeCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -165,42 +183,42 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ToggleBlameCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ToggleBlameCommandId)]
     internal sealed class ToggleBlameCommand : BaseCommand<ToggleBlameCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
             => SvnBlameState.ToggleBlameAsync();
     }
 
-    [Command(PackageIds.AnnotateLineCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.AnnotateLineCommandId)]
     internal sealed class AnnotateLineCommand : BaseCommand<AnnotateLineCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
             => SvnBlameState.ShowCurrentLineCommitAsync();
     }
 
-    [Command(PackageIds.SetGeminiApiKeyCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.SetGeminiApiKeyCommandId)]
     internal sealed class SetGeminiApiKeyCommand : BaseCommand<SetGeminiApiKeyCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
             => SvnExtensionHost.Instance.SetGeminiApiKeyFlowAsync();
     }
 
-    [Command(PackageIds.SelectGeminiModelCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.SelectGeminiModelCommandId)]
     internal sealed class SelectGeminiModelCommand : BaseCommand<SelectGeminiModelCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
             => SvnExtensionHost.Instance.SelectGeminiModelFlowAsync();
     }
 
-    [Command(PackageIds.CheckEnvironmentCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.CheckEnvironmentCommandId)]
     internal sealed class CheckEnvironmentCommand : BaseCommand<CheckEnvironmentCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
             => SvnExtensionHost.Instance.CheckEnvironmentAsync();
     }
 
-    [Command(PackageIds.ShowOutputCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ShowOutputCommandId)]
     internal sealed class ShowOutputCommand : BaseCommand<ShowOutputCommand>
     {
         protected override Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -208,7 +226,7 @@ namespace SVNEX.Vsix.Commands
     }
 
     // Solution Explorer context commands
-    [Command(PackageIds.ExplorerDiffCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerDiffCommandId)]
     internal sealed class ExplorerDiffCommand : BaseCommand<ExplorerDiffCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -220,7 +238,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerStageCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerStageCommandId)]
     internal sealed class ExplorerStageCommand : BaseCommand<ExplorerStageCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -235,7 +253,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerRevertCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerRevertCommandId)]
     internal sealed class ExplorerRevertCommand : BaseCommand<ExplorerRevertCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -249,7 +267,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerAddSvnIgnoreCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerAddSvnIgnoreCommandId)]
     internal sealed class ExplorerAddSvnIgnoreCommand : BaseCommand<ExplorerAddSvnIgnoreCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -265,7 +283,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerAddSvnPropIgnoreCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerAddSvnPropIgnoreCommandId)]
     internal sealed class ExplorerAddSvnPropIgnoreCommand : BaseCommand<ExplorerAddSvnPropIgnoreCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -286,7 +304,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerTortoiseCommitCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerTortoiseCommitCommandId)]
     internal sealed class ExplorerTortoiseCommitCommand : BaseCommand<ExplorerTortoiseCommitCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -297,7 +315,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerTortoiseUpdateCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerTortoiseUpdateCommandId)]
     internal sealed class ExplorerTortoiseUpdateCommand : BaseCommand<ExplorerTortoiseUpdateCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -308,7 +326,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerTortoiseLogCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerTortoiseLogCommandId)]
     internal sealed class ExplorerTortoiseLogCommand : BaseCommand<ExplorerTortoiseLogCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -319,7 +337,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerTortoiseDiffCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerTortoiseDiffCommandId)]
     internal sealed class ExplorerTortoiseDiffCommand : BaseCommand<ExplorerTortoiseDiffCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -330,7 +348,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerTortoiseResolveCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerTortoiseResolveCommandId)]
     internal sealed class ExplorerTortoiseResolveCommand : BaseCommand<ExplorerTortoiseResolveCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -341,7 +359,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerTortoiseMergeCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerTortoiseMergeCommandId)]
     internal sealed class ExplorerTortoiseMergeCommand : BaseCommand<ExplorerTortoiseMergeCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
@@ -352,7 +370,7 @@ namespace SVNEX.Vsix.Commands
         }
     }
 
-    [Command(PackageIds.ExplorerTortoiseRepoBrowserCommandId)]
+    [Command(PackageGuids.CommandSetGuidString, PackageIds.ExplorerTortoiseRepoBrowserCommandId)]
     internal sealed class ExplorerTortoiseRepoBrowserCommand : BaseCommand<ExplorerTortoiseRepoBrowserCommand>
     {
         protected override async Task ExecuteAsync(OleMenuCmdEventArgs e)
