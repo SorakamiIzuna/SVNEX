@@ -10,6 +10,7 @@ namespace SVNEX.Vsix.ToolWindows
         {
             DataContext = viewModel;
             InitializeComponent();
+            SvnThemeHelper.Attach(this);
         }
 
         private void OnCommitRowClick(object sender, MouseButtonEventArgs e)

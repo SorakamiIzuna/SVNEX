@@ -30,16 +30,7 @@ namespace SVNEX.Vsix.ToolWindows
                 : change.Path;
 
             ActionCode = change.Action.ToString();
-            var color = change.Action switch
-            {
-                SvnLogPathAction.A => Color.FromRgb(115, 201, 145),
-                SvnLogPathAction.D => Color.FromRgb(199, 78, 57),
-                SvnLogPathAction.R => Color.FromRgb(86, 156, 214),
-                _ => Color.FromRgb(226, 192, 141)
-            };
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            ActionBrush = brush;
+            ActionBrush = SvnThemeHelper.ResolveLogActionBrush(change.Action);
         }
     }
 

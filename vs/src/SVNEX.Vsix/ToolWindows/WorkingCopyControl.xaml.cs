@@ -15,6 +15,7 @@ namespace SVNEX.Vsix.ToolWindows
             CurrentViewModel = viewModel;
             DataContext = viewModel;
             InitializeComponent();
+            SvnThemeHelper.Attach(this);
         }
 
         private void OnBranchMenuClick(object sender, RoutedEventArgs e) => OpenButtonContextMenu(sender);

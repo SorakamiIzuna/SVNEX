@@ -63,6 +63,7 @@
     </Compile>
     <Compile Include="ToolWindows\CommitGraphToolWindow.cs" />
     <Compile Include="ToolWindows\CommitGraphViewModel.cs" />
+    <Compile Include="ToolWindows\SvnThemeHelper.cs" />
     <Compile Include="ToolWindows\WorkingCopyControl.xaml.cs">
       <DependentUpon>WorkingCopyControl.xaml</DependentUpon>
     </Compile>

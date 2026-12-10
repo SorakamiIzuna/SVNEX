@@ -195,38 +195,32 @@ namespace SVNEX.Vsix.ToolWindows
             var dir = Path.GetDirectoryName(entry.RelativePath.Replace('/', Path.DirectorySeparatorChar))?.Replace('\\', '/');
             RelativeDir = showRelativeDir && !string.IsNullOrEmpty(dir) && dir != "." ? dir! : string.Empty;
 
-            (Badge, BadgeBrush) = ResolveBadge(entry);
+            Badge = ResolveBadge(entry);
+            BadgeBrush = SvnThemeHelper.ResolveEntryBadgeBrush(entry);
             StrikeThrough = entry.ItemStatus == SvnItemStatus.Deleted || entry.ItemStatus == SvnItemStatus.Missing;
             Icon = ShellFileIconCache.GetFileIcon(entry.FsPath);
             ToolTipText = $"{entry.RelativePath} ({entry.ItemStatus})";
         }
 
-        private static (string Badge, Brush Brush) ResolveBadge(NormalizedSvnEntry entry)
+        private static string ResolveBadge(NormalizedSvnEntry entry)
         {
             if (entry.ItemStatus == SvnItemStatus.Conflicted || entry.PropsStatus == SvnItemStatus.Conflicted || entry.TreeConflicted)
             {
-                return ("C", CreateFrozenBrush(229, 83, 75));
+                return "C";
             }
 
             return entry.ItemStatus switch
             {
-                SvnItemStatus.Modified => ("M", CreateFrozenBrush(226, 192, 141)),
-                SvnItemStatus.Added => ("A", CreateFrozenBrush(115, 201, 145)),
-                SvnItemStatus.Deleted => ("D", CreateFrozenBrush(199, 78, 57)),
-                SvnItemStatus.Replaced => ("R", CreateFrozenBrush(115, 201, 145)),
-                SvnItemStatus.Merged => ("G", CreateFrozenBrush(115, 201, 145)),
-                SvnItemStatus.Unversioned => ("U", CreateFrozenBrush(115, 201, 145)),
-                SvnItemStatus.Missing => ("!", CreateFrozenBrush(199, 78, 57)),
-                SvnItemStatus.Ignored => ("I", CreateFrozenBrush(140, 140, 140)),
-                _ => (entry.PropsStatus != SvnItemStatus.None ? "P" : "M", CreateFrozenBrush(226, 192, 141))
+                SvnItemStatus.Modified => "M",
+                SvnItemStatus.Added => "A",
+                SvnItemStatus.Deleted => "D",
+                SvnItemStatus.Replaced => "R",
+                SvnItemStatus.Merged => "G",
+                SvnItemStatus.Unversioned => "U",
+                SvnItemStatus.Missing => "!",
+                SvnItemStatus.Ignored => "I",
+                _ => entry.PropsStatus != SvnItemStatus.None ? "P" : "M"
             };
-        }
-
-        private static Brush CreateFrozenBrush(byte r, byte g, byte b)
-        {
-            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-            brush.Freeze();
-            return brush;
         }
     }
 

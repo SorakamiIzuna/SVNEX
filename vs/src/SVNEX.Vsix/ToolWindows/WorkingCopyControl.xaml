@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
+             xmlns:vsp="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
              xmlns:toolkit="clr-namespace:Community.VisualStudio.Toolkit;assembly=Community.VisualStudio.Toolkit"
              xmlns:local="clr-namespace:SVNEX.Vsix.ToolWindows"
              mc:Ignorable="d"
@@ -15,6 +16,14 @@
 
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <SolidColorBrush x:Key="SvnModifiedBrush" Color="#FFE2C08D" />
+        <SolidColorBrush x:Key="SvnAddedBrush" Color="#FF73C991" />
+        <SolidColorBrush x:Key="SvnDeletedBrush" Color="#FFF14C4C" />
+        <SolidColorBrush x:Key="SvnConflictBrush" Color="#FFE5534B" />
+        <SolidColorBrush x:Key="SvnReplacedBrush" Color="#FF4FC1FF" />
+        <SolidColorBrush x:Key="SvnIgnoredBrush" Color="#FF9E9E9E" />
+        <SolidColorBrush x:Key="SvnErrorBrush" Color="#FFF48771" />
 
         <Style x:Key="InverseBoolVis" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed" />
@@ -57,12 +66,115 @@
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="MinWidth" Value="22" />
         </Style>
+
+        <Style x:Key="TreeRowActionBtn" TargetType="Button" BasedOn="{StaticResource InlineRowBtn}">
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}" />
+                                <Setter Property="Foreground" Value="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="TreeExpanderToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Width="16" Height="16" Background="Transparent" SnapsToDevicePixels="True">
+                            <Path x:Name="ExpandPath"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Stroke="{DynamicResource {x:Static vsp:TreeViewColors.GlyphBrushKey}}"
+                                  StrokeThickness="1.4"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Data="M 1.5,0.5 L 5.5,4.5 L 1.5,8.5" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="ExpandPath" Property="Data" Value="M 0.5,2 L 4.5,6 L 8.5,2" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ExpandPath" Property="Stroke" Value="{DynamicResource {x:Static vsp:TreeViewColors.GlyphMouseOverBrushKey}}" />
+                            </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                                    <Condition Binding="{Binding Path=(Selector.IsSelectionActive), RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="ExpandPath" Property="Stroke" Value="{DynamicResource {x:Static vsp:TreeViewColors.SelectedItemActiveGlyphBrushKey}}" />
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="TreeRowTextStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" />
+        </Style>
+
+        <Style x:Key="FileStatusBadgeStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SvnModifiedBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Badge}" Value="C">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnConflictBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Badge}" Value="A">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnAddedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Badge}" Value="D">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnDeletedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Badge}" Value="R">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnReplacedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Badge}" Value="G">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnAddedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Badge}" Value="U">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnAddedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Badge}" Value="!">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnDeletedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Badge}" Value="I">
+                    <Setter Property="Foreground" Value="{DynamicResource SvnIgnoredBrush}" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                        <Condition Binding="{Binding Path=(Selector.IsSelectionActive), RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{DynamicResource {x:Static vsp:TreeViewColors.SelectedItemActiveTextBrushKey}}" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
         <!-- Welcome State when no SVN Working Copy is present -->
         <StackPanel Margin="16,24" VerticalAlignment="Top" Style="{StaticResource InverseBoolVis}">
-            <TextBlock Text="No SVN Working Copy Found" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <TextBlock Text="No SVN Working Copy Found" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"
+                       Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
             <TextBlock Text="Open a folder/solution inside a Subversion working copy (.svn), link an existing working copy folder, or checkout a repository."
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}"
@@ -94,7 +206,8 @@
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Border CornerRadius="3" Padding="6,2" Margin="4,0,0,0"
                                     Background="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}">
-                                <TextBlock Text="{Binding RevisionText}" FontSize="11" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding RevisionText}" FontSize="11" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
                             </Border>
                             <Button Style="{StaticResource FlatIconBtn}"
                                     Content="{Binding IncomingBadgeText}"
@@ -239,7 +352,7 @@
                             <Setter Property="Foreground" Value="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding HasErrorOrConflict}" Value="True">
-                                    <Setter Property="Foreground" Value="#FFE5534B" />
+                                    <Setter Property="Foreground" Value="{DynamicResource SvnErrorBrush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -263,69 +376,158 @@
                       ItemsSource="{Binding Groups}"
                       BorderThickness="0"
                       Background="Transparent"
+                      Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       PreviewMouseRightButtonDown="OnTreePreviewMouseRightButtonDown">
                 <TreeView.ItemContainerStyle>
                     <Style TargetType="TreeViewItem">
                         <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Foreground" Value="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                        <Setter Property="Padding" Value="4,2,8,2" />
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="TreeViewItem">
+                                    <StackPanel>
+                                        <Border x:Name="Bd"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                Padding="{TemplateBinding Padding}"
+                                                SnapsToDevicePixels="True">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="False" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Background" Value="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}" />
+                                                        </MultiDataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource {x:Static vsp:TreeViewColors.SelectedItemInactiveBrushKey}}" />
+                                                        </DataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                                                                <Condition Binding="{Binding Path=(Selector.IsSelectionActive), RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Background" Value="{DynamicResource {x:Static vsp:TreeViewColors.SelectedItemActiveBrushKey}}" />
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <ToggleButton x:Name="Expander"
+                                                              Grid.Column="0"
+                                                              ClickMode="Press"
+                                                              Margin="0,0,2,0"
+                                                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}"
+                                                              Style="{StaticResource TreeExpanderToggleStyle}" />
+                                                <ContentPresenter x:Name="PART_Header"
+                                                                  Grid.Column="1"
+                                                                  ContentSource="Header"
+                                                                  HorizontalAlignment="Stretch"
+                                                                  VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                        <ItemsPresenter x:Name="ItemsHost" Margin="16,0,0,0" />
+                                    </StackPanel>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsExpanded" Value="False">
+                                            <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                        <Trigger Property="HasItems" Value="False">
+                                            <Setter TargetName="Expander" Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
                         <EventSetter Event="Expanded" Handler="OnTreeItemExpandedCollapsed" />
                         <EventSetter Event="Collapsed" Handler="OnTreeItemExpandedCollapsed" />
+                        <Style.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource {x:Static vsp:TreeViewColors.SelectedItemInactiveTextBrushKey}}" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsSelected" Value="True" />
+                                    <Condition Property="Selector.IsSelectionActive" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter Property="Foreground" Value="{DynamicResource {x:Static vsp:TreeViewColors.SelectedItemActiveTextBrushKey}}" />
+                            </MultiTrigger>
+                        </Style.Triggers>
                     </Style>
                 </TreeView.ItemContainerStyle>
 
                 <TreeView.Resources>
                     <HierarchicalDataTemplate DataType="{x:Type local:GroupNodeVm}" ItemsSource="{Binding Children}">
-                        <Grid Margin="0,2" HorizontalAlignment="Stretch">
+                        <Grid Margin="0,1" HorizontalAlignment="Stretch" Background="Transparent">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="4,0">
-                                <Button Style="{StaticResource InlineRowBtn}" Content="↺" ToolTip="Revert All Changes"
+                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" Style="{StaticResource TreeRowTextStyle}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,4,0" VerticalAlignment="Center">
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="↺" ToolTip="Revert All Changes"
                                         Visibility="{Binding CanRevertAll, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding DataContext.GroupRevertAllCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}" />
-                                <Button Style="{StaticResource InlineRowBtn}" Content="+" ToolTip="Stage All"
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="+" ToolTip="Stage All"
                                         Visibility="{Binding CanStageAll, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding DataContext.GroupStageAllCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}" />
-                                <Button Style="{StaticResource InlineRowBtn}" Content="−" ToolTip="Unstage All"
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="−" ToolTip="Unstage All"
                                         Visibility="{Binding CanUnstageAll, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding DataContext.GroupUnstageAllCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}" />
-                                <Button Style="{StaticResource InlineRowBtn}" Content="Resolve" ToolTip="TortoiseSVN Resolve"
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="Resolve" ToolTip="TortoiseSVN Resolve"
                                         Visibility="{Binding CanTortoiseResolve, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding DataContext.TortoiseResolveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                             </StackPanel>
-                            <Border Grid.Column="2" CornerRadius="8" Padding="6,1" MinWidth="20"
+                            <Border Grid.Column="2" CornerRadius="8" Padding="6,1" MinWidth="22" VerticalAlignment="Center"
                                     Background="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}">
-                                <TextBlock Text="{Binding Count}" FontSize="11" HorizontalAlignment="Center" />
+                                <TextBlock Text="{Binding Count}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
                             </Border>
                         </Grid>
                     </HierarchicalDataTemplate>
 
                     <HierarchicalDataTemplate DataType="{x:Type local:FolderNodeVm}" ItemsSource="{Binding Children}">
-                        <Grid Margin="0,1" HorizontalAlignment="Stretch">
+                        <Grid Margin="0,1" HorizontalAlignment="Stretch" Background="Transparent">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Image Grid.Column="0" Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" />
-                            <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                <Button Style="{StaticResource InlineRowBtn}" Content="+" ToolTip="Stage Folder"
+                            <Image Grid.Column="0" Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       Style="{StaticResource TreeRowTextStyle}" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="6,0,4,0" VerticalAlignment="Center">
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="+" ToolTip="Stage Folder"
                                         Visibility="{Binding CanStage, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding DataContext.StageItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}" />
-                                <Button Style="{StaticResource InlineRowBtn}" Content="−" ToolTip="Unstage Folder"
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="−" ToolTip="Unstage Folder"
                                         Visibility="{Binding CanUnstage, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding DataContext.UnstageItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}" />
                             </StackPanel>
+                            <Border Grid.Column="3" CornerRadius="8" Padding="6,1" MinWidth="22" VerticalAlignment="Center"
+                                    Background="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarHoverOverSelectedKey}}">
+                                <TextBlock Text="{Binding FileCount}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource {x:Static vsshell:VsBrushes.ToolWindowTextKey}}" />
+                            </Border>
                         </Grid>
                     </HierarchicalDataTemplate>
 
@@ -406,38 +608,57 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="22" />
                             </Grid.ColumnDefinitions>
 
                             <Image Grid.Column="0" Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" />
 
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis">
+                            <DockPanel Grid.Column="1" LastChildFill="True" VerticalAlignment="Center">
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
                                     <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource TreeRowTextStyle}">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding StrikeThrough}" Value="True">
                                                     <Setter Property="TextDecorations" Value="Strikethrough" />
+                                                    <Setter Property="Opacity" Value="0.75" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
                                 <TextBlock Text="{Binding RelativeDir}" Margin="6,0,0,0" FontSize="11"
-                                           Foreground="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource {x:Static vsshell:VsBrushes.GrayTextKey}}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding RelativeDir}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                                                        <Condition Binding="{Binding Path=(Selector.IsSelectionActive), RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Foreground" Value="{DynamicResource {x:Static vsp:TreeViewColors.SelectedItemActiveTextBrushKey}}" />
+                                                    <Setter Property="Opacity" Value="0.85" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DockPanel>
 
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="4,0">
-                                <Button Style="{StaticResource InlineRowBtn}" Content="↺" ToolTip="Revert Changes"
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="6,0,4,0" VerticalAlignment="Center">
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="↺" ToolTip="Revert Changes"
                                         Visibility="{Binding CanRevert, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=RevertItemCommand}"
                                         CommandParameter="{Binding}" />
-                                <Button Style="{StaticResource InlineRowBtn}" Content="+" ToolTip="Stage Change"
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="+" ToolTip="Stage Change"
                                         Visibility="{Binding CanStage, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=StageItemCommand}"
                                         CommandParameter="{Binding}" />
-                                <Button Style="{StaticResource InlineRowBtn}" Content="−" ToolTip="Unstage Change"
+                                <Button Style="{StaticResource TreeRowActionBtn}" Content="−" ToolTip="Unstage Change"
                                         Visibility="{Binding CanUnstage, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding Source={x:Static local:WorkingCopyControl.CurrentViewModel}, Path=UnstageItemCommand}"
                                         CommandParameter="{Binding}" />
@@ -445,12 +666,11 @@
 
                             <TextBlock Grid.Column="3"
                                        Text="{Binding Badge}"
-                                       Foreground="{Binding BadgeBrush}"
                                        FontWeight="Bold"
                                        FontSize="11.5"
-                                       Width="18"
                                        TextAlignment="Center"
-                                       VerticalAlignment="Center" />
+                                       VerticalAlignment="Center"
+                                       Style="{StaticResource FileStatusBadgeStyle}" />
                         </Grid>
                     </DataTemplate>
                 </TreeView.Resources>

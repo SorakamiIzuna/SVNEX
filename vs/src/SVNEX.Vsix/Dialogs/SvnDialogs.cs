@@ -252,6 +252,8 @@ namespace SVNEX.Vsix.Dialogs
                 DisplayMemberPath = nameof(PickerChoice<T>.Title),
                 BorderThickness = new Thickness(1)
             };
+            _listBox.SetResourceReference(Control.BackgroundProperty, VsBrushes.WindowKey);
+            _listBox.SetResourceReference(Control.ForegroundProperty, VsBrushes.WindowTextKey);
 
             var template = new DataTemplate(typeof(PickerChoice<T>));
             var stack = new FrameworkElementFactory(typeof(StackPanel));
@@ -259,6 +261,7 @@ namespace SVNEX.Vsix.Dialogs
             var titleFactory = new FrameworkElementFactory(typeof(TextBlock));
             titleFactory.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(PickerChoice<T>.Title)));
             titleFactory.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+            titleFactory.SetResourceReference(TextBlock.ForegroundProperty, VsBrushes.WindowTextKey);
             stack.AppendChild(titleFactory);
             var subFactory = new FrameworkElementFactory(typeof(TextBlock));
             subFactory.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(PickerChoice<T>.Subtitle)));
@@ -544,6 +547,8 @@ namespace SVNEX.Vsix.Dialogs
             grid.Children.Add(msgBox);
 
             var pathsList = new ListBox { ItemsSource = entry.Paths.Select(p => $"{p.Action}  {p.Path}").ToList() };
+            pathsList.SetResourceReference(Control.BackgroundProperty, VsBrushes.WindowKey);
+            pathsList.SetResourceReference(Control.ForegroundProperty, VsBrushes.WindowTextKey);
             pathsList.MouseDoubleClick += (_, _) =>
             {
                 if (onOpenDiff != null && pathsList.SelectedIndex >= 0 && pathsList.SelectedIndex < entry.Paths.Count)
