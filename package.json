@@ -3,7 +3,7 @@
   "displayName": "SVNEX - SVN Source Control",
   "description": "Modern Apache Subversion (SVN) Source Control sidebar & integration for VS Code and Antigravity IDE with Gemini AI commit generation and TortoiseSVN quick actions.",
   "version": "0.0.1",
-  "publisher": "svnex",
+  "publisher": "Zafkiel",
   "icon": "media/svnex-icon.png",
   "galleryBanner": {
     "color": "#0f172a",
